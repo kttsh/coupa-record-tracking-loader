@@ -48,12 +48,12 @@ def test_xxx(make_scenario: ScenarioFactory, clock: FakeClock, make_client: Clie
 ## 振る舞いを足すとき
 
 1. 障害の種類なら、`fake/scenario.py`の`FaultKind`に足す。ページの中身を崩すものは同じファイルの`_PAGE_ALTERING`にも足し、`FakeCoupa._list`の`match`で扱う。エラーを返すものは`FakeCoupa._fail`で扱う
-2. `fake/scenario.py`のdocstringと、`docs/plan.md`4.2節の障害の表を直す
+2. `fake/scenario.py`のdocstringと、`docs/plan.md`9.2節の障害の表を直す
 3. `tests/fake/test_fake_coupa.py`に、その振る舞いだけを確かめるテストを足す
-4. 偽のCoupaが本物のCoupaの仮定に頼るなら、`docs/plan.md`5章の仮定の表に足す
+4. 偽のCoupaが本物のCoupaの仮定に頼るなら、`docs/plan.md`4章の仮定の表に足す
 
 偽のCoupaは本体のモジュールを使わない（`clock.py`だけは使ってよい）。本体の都合に合わせて偽のCoupaを本物から遠ざけない。
 
 ## 本物に合わせるとき（フェーズ7以降）
 
-`scripts/probe.py`で測った応答（キーの名前、日時の形式、エラーの本文、`fields`の効き）が偽のCoupaと違ったら、偽のCoupaを本物に合わせ、本体を直し、計画5章の仮定の表に結果を書く。応答の例をテストのデータに入れるときは、テナントの実データ（名前、金額、メールアドレスなど）を含めない。
+`scripts/probe.py`で測った応答（キーの名前、日時の形式、エラーの本文、`fields`の効き）が偽のCoupaと違ったら、偽のCoupaを本物に合わせ、本体を直し、計画4章の仮定の表に結果を書く。応答の例をテストのデータに入れるときは、テナントの実データ（名前、金額、メールアドレスなど）を含めない。

@@ -6,7 +6,7 @@
 - 1つのNDJSONは全部書くか何も書かないか（SQLiteは1トランザクション、BigQueryは1つのload job）
 - job IDがすでにあれば何も書かず、`LoadResult.already_exists`を返す（BigQueryの409）
 
-job IDがすでにあっても、そのjobが成功したとは限らない（計画9章の指摘1）。
+job IDがすでにあっても、そのjobが成功したとは限らない（計画8章の指摘1）。
 `load_once`は`get_job`で結果を見て、失敗していれば`_r1`のように番号を付けて投入し直す。
 """
 

@@ -13,6 +13,7 @@ cp .env.example .env   # 値を入れる。既定は偽のCoupaとSQLite
 ```
 
 既定（`SOURCE=fake`、`SINK=sqlite`）では、Coupaの資格情報もBigQueryも要らない。
+実環境では、envファイルを用途ごとに分ける（`.env.coupa-sqlite`、`.env.coupa-bq-verify`など。`docs/plan.md`のT0）。`.env.*`は`.env.example`を除いてgitの対象外である。
 偽のCoupaは`examples/fake_scenario.json`のデータを返す。
 
 ## 使い方

@@ -12,19 +12,19 @@ CoupaからBigQueryのRecord Tracking Satellite（RTS）へ、idの範囲ごと�
 
 | 資料 | 内容 | 読むとき |
 | --- | --- | --- |
-| `docs/plan.md` | 開発計画。フェーズごとの作るものと完了の条件、M1で置く仮定（5章）、構想への指摘（9章） | 作業を始める前に必ず |
+| `docs/plan.md` | 開発計画。冒頭に開発の状態と、これからやること（タスクT0〜T9とプロンプト）。実環境で確かめる仮定（4章）、構想への指摘（8章）、終わったフェーズの仕様（9章の開発ログ） | 作業を始める前に必ず |
 | `docs/concept.md` | 構想。処理の流れ、Coupa APIの制約、二重書き込みの防止、技術の選定 | 設計の理由を知りたいとき |
 | `docs/grand-design.md` | 設計書（構想と計画が「設計書」と呼ぶもの）。RTSと照合の全体の設計 | テーブルの意味を知りたいとき |
 | `docs/record-tracking-ddl.sql` | 設計書付録のDDLと`record_tracking_resources`の初期値 | テーブルの列やリソースの設定を扱うとき |
 
-構想と計画が食い違うときは、計画（新しい決定）を優先する。計画9章に、構想v0.4で直す点がまとめてある。
+構想と計画が食い違うときは、計画（新しい決定）を優先する。計画8章に、構想v0.4で直す点がまとめてある。
 
 ## 進み具合
 
 フェーズ0〜6（M1: 偽のCoupaとSQLiteで`plan`→`run`→`show`が通る）まで済んでいる（2026-12-02）。
 フェーズ7・9のコード（`BigQuerySink`、`RESOURCES_FROM=bigquery`、`scripts/probe.py`、`verify`）も書いたが、本物のCoupaとBigQueryではまだ動かしていない（BigQueryのクライアントの偽物で試しただけ）。
-残りは、M1のWindowsでの確認（`README.md`の手順）、フェーズ7の実環境での確認と計測、フェーズ8（構想v0.4）、フェーズ10（初期ロードの実施）である。
-フェーズを終えたら、この節と`README.md`のコマンドの表を直す。
+残りは、M1のWindowsでの確認、フェーズ7の実環境での確認と計測、フェーズ8（構想v0.4）、フェーズ9の実環境での実行、フェーズ10（初期ロードの実施）である。
+残りの作業は、`docs/plan.md`の「これからやること」にタスク（T0〜T9）として並べてある。タスクを終えたら、その表の状態と9章の開発ログ、この節、`README.md`のコマンドの表を直す。
 
 ## コマンド
 
@@ -84,18 +84,21 @@ src/coupa_record_tracking_loader/
 - `load_cycle_id`（UUIDv7）は、その試行のロードの記録を書き終えるまで変えない。job ID（`rts_sat_{id}`、`rts_cyc_{id}`）が`load_cycle_id`から決まるためである
 - 書き込みの順序はRTSが先、ロードの記録が後。ロードの記録がある範囲は、RTSの行がすべて入っている状態を保つ
 - 1つのNDJSONは全部書くか何も書かないかにする（SQLiteは1トランザクション、BigQueryは1つのload job）
-- job IDがすでにある（BigQueryの409）ときは、すぐに書き込み済みとはみなさない。`get_job`で結果を見て、失敗していれば`_r1`のように番号を付けて投入し直す（計画9章の指摘1）
+- job IDがすでにある（BigQueryの409）ときは、すぐに書き込み済みとはみなさない。`get_job`で結果を見て、失敗していれば`_r1`のように番号を付けて投入し直す（計画8章の指摘1）
 - 計画ファイルは一時ファイルに書いて`os.replace`で置き換える
 - ページの検査（昇順、`id[gt]`より大きい、`id_to`以下、50件以下）を緩めない。テストを通すために検査を外さない
 
 ### 外に出ない
 
-- フェーズ7より前は、本物のCoupaにもBigQueryにも接続しない。テストはネットワークに出ない
+- 本物のCoupaとBigQueryに接続するのは、`docs/plan.md`の「これからやること」のタスクの中だけにする。テストはネットワークに出ない
+- BigQueryに書き込むのは検証用のデータセットだけにする。本番のデータセットへの書き込みは、T9で人が指示するまで行わない
+- 本物のCoupaへの秒間の呼び出しは`RATE_LIMIT_RPS`の既定（5）を超えない。テナントの上限はDataSpiderなどと共有している
 - Coupaには書き込まない。使うのは一覧のGETとトークンのPOSTだけ。`exported`フラグも読み書きしない
 
 ### 秘密情報
 
-- `.env`とサービスアカウントのキーは読まない。設定の項目は`.env.example`で確かめる
+- `.env`と`.env.*`（`.env.example`を除く）、サービスアカウントのキーは読まない。設定の項目は`.env.example`で確かめる
+- 応答の実データ（取引先名、人名、金額、メールアドレスなど）を、コード、テストのデータ、docs、報告に書かない
 - トークン、`Authorization`、`client_secret`をログ、例外のメッセージ、`repr`に出さない（`field(repr=False)`）
 - ログに応答の本文を出すときは`http._snippet`のように短く切る
 
@@ -114,7 +117,7 @@ src/coupa_record_tracking_loader/
 - Python 3.14の機能を使う（構想7.3節）。`dataclass(slots=True, frozen=True, kw_only=True)`、`StrEnum`、`match`文、`uuid.uuid7()`、`datetime.fromisoformat`と`datetime.UTC`、括弧なしの`except A, B:`、`type`文、型引数の構文（`def f[T](...)`）。`from __future__ import annotations`は書かない
 - 時刻と待ちは`Clock`を引数で受け取る。`time.sleep`、`time.monotonic`、`datetime.now`を直接呼んでよいのは`clock.py`だけである
 - 日時はUTCで持ち、UTCのISO 8601で書き出す。Coupaの`updated-at`（`+09:00`付き）は読んだらすぐUTCに直す
-- Coupaのキーの名前（`updated-at`か`updated_at`か）はコードに書かず、リソースの設定から読む（計画5章）
+- Coupaのキーの名前（`updated-at`か`updated_at`か）はコードに書かず、リソースの設定から読む（計画4章）
 - ログは`logging.getLogger(__name__)`で書き、`extra={"event": ...}`で種類を付ける。メッセージは日本語
 - 利用者に見せるメッセージ、docstring、コメントは日本語で書く。コメントには「なぜそうするか」を書く
 
@@ -126,12 +129,12 @@ src/coupa_record_tracking_loader/
 - 実際に待つテストを書かない。待ちは`clock.sleeps`で確かめる
 - 障害は、シナリオの`faults`で起こす。`page`は、そのリソースの一覧で200を返した回数に1を足した数で数える。最大id・最小idの問い合わせ（`limit=1`）も数に入る。`times: null`なら起こし続ける
 - 新しい障害や偽のCoupaの振る舞いを足すときは`fake-coupa`のskill（`.claude/skills/fake-coupa/SKILL.md`）に従う
-- 計画4.7節の障害の試験は、どれも最後に`show check`と同じ整合の検査がOKになることを確かめる
+- 計画9.7節の障害の試験は、どれも最後に`show check`と同じ整合の検査がOKになることを確かめる
 
 ## 仮定
 
-偽のCoupaは、計画5章の仮定（`id[gt]`と`id[lt_or_eq]`の同時指定、`fields`の書き方、50件の上限など）の上に作っている。
-新しい仮定を置いたら計画5章の表に足し、仮定に頼るコードは`paginate.py`、`planner.py`、リソースの設定に寄せる。
+偽のCoupaは、計画4章の仮定（`id[gt]`と`id[lt_or_eq]`の同時指定、`fields`の書き方、50件の上限など）の上に作っている。
+新しい仮定を置いたら計画4章の表に足し、仮定に頼るコードは`paginate.py`、`planner.py`、リソースの設定に寄せる。
 
 ## ドキュメント
 

@@ -75,7 +75,7 @@ def test_failed_job_raises_and_get_job_reports_it(
 def test_409_after_failed_job_goes_to_suffix(
     sink: BigQuerySink, bq: FakeBigQuery, tmp_path: Path
 ) -> None:
-    """計画9章の指摘1: 409をすぐに書き込み済みとみなさない。"""
+    """計画8章の指摘1: 409をすぐに書き込み済みとみなさない。"""
     path = ndjson(tmp_path, 4)
     bq.fail_next_load = "boom"
     with pytest.raises(SinkError):

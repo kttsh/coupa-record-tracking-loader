@@ -7,7 +7,7 @@ load jobは次の設定で投入する。
 - jobが終わったら、`output_rows`がNDJSONの行数と一致することを確かめる
 
 すでにあるjob IDで投入すると409（`Conflict`）が返る。これを「すでにある」として返し、
-成功していたかどうかは`load_once`（`sink.py`）が`get_job`で確かめる（計画9章の指摘1）。
+成功していたかどうかは`load_once`（`sink.py`）が`get_job`で確かめる（計画8章の指摘1）。
 
 `google-cloud-bigquery`は、`SINK=bigquery`か`RESOURCES_FROM=bigquery`のときだけ読み込む。
 テストでは`BigQueryClient`の偽物を渡す。

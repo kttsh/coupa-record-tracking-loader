@@ -1,5 +1,7 @@
 # 秘密情報
 .env
+.env.*
+!.env.example
 keys/
 *.pem
 *.p12

@@ -7,7 +7,7 @@
 - リフレッシュでは`--id-from`と`--id-to`で範囲を絞る。上限は最大idを超えないようにする
 
 最大idは`order_by=id&dir=desc&limit=1`、最小idは`order_by=id&dir=asc&limit=1`で取得する
-（計画5章の仮定）。`order_by`が無視されると、最大でないidを最大idとみなし、それより大きいidが
+（計画4章の仮定）。`order_by`が無視されると、最大でないidを最大idとみなし、それより大きいidが
 どの範囲にも入らない。これを防ぐため、`id[gt]=最大id`と`id[lt]=最小id`が空であることを確かめる。
 """
 

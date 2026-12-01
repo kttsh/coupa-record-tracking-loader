@@ -7,7 +7,7 @@
 - CoupaのAPIのキーの名前（`config/api_keys.json`）。DDLにはこれを書く列が無い。
   `parent_id_column`はBronze側の列（`order_header_id`）で、APIのキー（`order-header-id`）とは違う
 
-キーの名前（`updated-at`か`updated_at`か）はコードに書かず、ここから読む（計画5章）。
+キーの名前（`updated-at`か`updated_at`か）はコードに書かず、ここから読む（計画4章）。
 
     {
       "default": {"updated_at_key": "updated-at"},

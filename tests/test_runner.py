@@ -1,4 +1,4 @@
-"""取得の本体（フェーズ4）と、障害の試験（フェーズ6、計画4.7節）。
+"""取得の本体（フェーズ4）と、障害の試験（フェーズ6、計画9.7節）。
 
 障害の試験は、どれも最後に`show check`と同じ検査がOKになることを確かめる（`assert_consistent`）。
 プロセスの再起動は、計画ファイルを読み直し、偽のCoupaを作り直すことで再現する。
@@ -210,7 +210,7 @@ def test_empty_range_writes_only_the_load_cycle(harness: Harness) -> None:
     harness.assert_consistent(plan_file)
 
 
-# --- 障害の試験（計画4.7節） ---
+# --- 障害の試験（計画9.7節） ---
 
 
 def test_ctrl_c_stops_at_page_boundary_and_resumes(harness: Harness) -> None:
