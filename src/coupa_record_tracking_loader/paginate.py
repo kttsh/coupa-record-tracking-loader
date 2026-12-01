@@ -19,9 +19,10 @@
 止めるときは、呼び出し側がイテレーターを読むのをやめる。ページの区切りで止まる。
 """
 
+import itertools
 import json
 import logging
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -100,7 +101,7 @@ def fetch_range(
     id_from: int,
     id_to: int,
     fields: Sequence[FieldSpec] | None,
-) -> Iterator[Page]:
+) -> Generator[Page]:
     """`id_from`から`id_to`まで（両端を含む）のページを順に返す。"""
     if id_from > id_to:
         raise ValueError(f"id_from（{id_from}）がid_to（{id_to}）より大きい")
@@ -110,13 +111,15 @@ def fetch_range(
     page_no = 0
     while True:
         page_no += 1
-        result = client.get_json(api_path, page_params(after_id=after_id, id_to=id_to, fields=fields))
+        result = client.get_json(
+            api_path, page_params(after_id=after_id, id_to=id_to, fields=fields)
+        )
         records = _validate(result.body, page_no=page_no, after_id=after_id, id_to=id_to)
         unexpected = _unexpected_keys(records, requested)
         if unexpected and not warned_fields:
             warned_fields = True
             log.warning(
-                "%s: fieldsで指定していないキーが返りました。fieldsが効いていない疑いがあります: %s",
+                "%s: fieldsで指定していないキーが返りました（fieldsが効いていない疑い）: %s",
                 api_path,
                 ", ".join(sorted(unexpected)),
                 extra={"event": "fields_ignored", "path": api_path, "keys": sorted(unexpected)},
@@ -155,7 +158,7 @@ def _validate(body: Any, *, page_no: int, after_id: int, id_to: int) -> list[dic
     if len(records) > PAGE_LIMIT:
         raise fail(f"件数が上限（{PAGE_LIMIT}）を超えています: {len(records)}件")
     ids = [r["id"] for r in records]
-    for prev, cur in zip(ids, ids[1:], strict=False):
+    for prev, cur in itertools.pairwise(ids):
         if cur <= prev:
             raise fail(f"idが昇順に並んでいません: {prev}の次が{cur}")
     if ids and ids[0] <= after_id:

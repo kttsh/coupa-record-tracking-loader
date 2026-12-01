@@ -67,7 +67,9 @@ def build_http_client(
     return httpx.Client(
         base_url=base_url,
         transport=transport,
-        timeout=httpx.Timeout(timeout_seconds, connect=min(CONNECT_TIMEOUT_SECONDS, timeout_seconds)),
+        timeout=httpx.Timeout(
+            timeout_seconds, connect=min(CONNECT_TIMEOUT_SECONDS, timeout_seconds)
+        ),
         headers={"Accept": "application/json", "User-Agent": USER_AGENT},
         follow_redirects=False,
     )
@@ -239,7 +241,10 @@ class CoupaClient:
         refreshed = False
         while True:
             exchange = self.sender.send(
-                "GET", path, params=params, headers={"Authorization": f"Bearer {self.tokens.token()}"}
+                "GET",
+                path,
+                params=params,
+                headers={"Authorization": f"Bearer {self.tokens.token()}"},
             )
             attempts += exchange.attempts
             resp = exchange.response

@@ -89,9 +89,7 @@ def test_bad_token_responses(make_client: ClientFactory, response: httpx.Respons
         tokens.token()
 
 
-def test_token_endpoint_errors_are_retried(
-    make_client: ClientFactory, clock: FakeClock
-) -> None:
+def test_token_endpoint_errors_are_retried(make_client: ClientFactory, clock: FakeClock) -> None:
     responses = iter(
         [httpx.Response(503), httpx.Response(200, json={"access_token": "t", "expires_in": 86399})]
     )
