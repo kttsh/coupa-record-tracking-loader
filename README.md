@@ -67,4 +67,6 @@ examples/
 docs/
   concept.md      # 構想
   plan.md         # 開発計画
+AGENTS.md         # エージェント（Claude Code、Cursorなど）向けの指示。CLAUDE.mdはこれを読み込むだけ
+.claude/skills/   # Claude Code向けの手順（implement-phase、fake-coupa）
 ```

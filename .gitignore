@@ -23,3 +23,6 @@ dist/
 # OS
 .DS_Store
 Thumbs.db
+
+# エージェントの個人設定
+.claude/settings.local.json
