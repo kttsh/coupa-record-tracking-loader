@@ -1,103 +1,155 @@
 # Coupa Record Tracking Satelliteローダー 開発計画
 
-- 版: v0.1（2026-12-01）
+- 版: v0.2（2026-12-01）
 - 前提資料: 「Coupa Record Tracking Satelliteローダー 構想 v0.3」（`docs/concept.md`、以下、構想）、「CoupaのRecord Tracking Satelliteと照合の設計 v0.2」（以下、設計書）
 - 想定読者: ローダーを実装し、動かす担当者
 
 ## 1. 方針
 
-1. 疎通を最初に行う。構想13章のとおり、疎通の結果で発注明細の取り方と全体の実行時間が決まり、後の工程の形が変わるためである。疎通で書く`settings.py`、`auth.py`、`http.py`、`paginate.py`は、使い捨てにせず、そのまま本体に使う形で書く。
-2. 本番の初期ロードの前に、「止める」「落とす」「書き込みを失敗させる」試験を通す。初期ロードは逐次で48〜80時間かかり、途中で止まることはほぼ確実に起きる。再開したときに漏れも二重もないことが、このローダーで一番大事な品質である。
-3. 開発はmacOSで行い、実行はWindowsで行う。パス、ファイルの置き換え、Ctrl+C、プロキシはOSで振る舞いが違うので、フェーズごとに担当者のWindows PCで確かめる。
-4. 構想で決めていないこと、または実装してみて構想と違う扱いが要ると分かったことは、8章に集め、フェーズ2で構想をv0.4に改訂する。
+1. 先に作りきる。CoupaとBigQueryには接続せず、偽のCoupaとSQLiteを相手に、`plan`から結果の閲覧までを手元で最後まで動かせる状態を最初の到達点にする（以下、M1）。実環境への接続はM1のあとに行う。
+2. 外との境目は2か所だけにする。Coupaへの呼び出しは`httpx`のtransportで、書き込み先は`Sink`という小さなインターフェースで差し替える。M1では偽のCoupaとSQLiteを使い、あとで本物のCoupaと`BigQuerySink`に替える。取得、検査、再開の処理は、どちらの組み合わせでも同じコードが動く。
+3. SQLiteの書き込みにも、BigQueryと同じ「job IDで二重を防ぐ」振る舞いを持たせる。こうすると、再開と二重書き込みの防止をM1の段階で試せる。
+4. 障害の試験は、偽のCoupaに障害を起こさせて`pytest`で自動にする。初期ロードは逐次で48〜80時間かかり、途中で止まることはほぼ確実に起きる。再開したときに漏れも二重もないことが、このローダーで一番大事な品質である。
+5. 開発はmacOSで行い、実行はWindowsで行う。M1の終わりに、担当者のWindows PCで同じ試験を通す。
+6. 実環境に接続していない間は、Coupa APIの振る舞いを仮定して作る。その仮定は5章にまとめ、実環境に接続したら最初に確かめる。
 
 ## 2. フェーズの一覧
 
-| フェーズ | 内容 | 主な成果物 | 目安 | 始める条件 |
-| --- | --- | --- | --- | --- |
-| 0 | 土台 | `pyproject.toml`、テストと検査の入口 | 0.5日 | なし |
-| 1 | 疎通と計測 | `settings`・`auth`・`http`・`paginate`、`scripts/probe.py`、計測結果 | 2〜3日 | OAuthクライアント、サービスアカウントのキー |
-| 2 | 判断と構想の改訂 | 構想v0.4、見積もりの更新 | 0.5日 | フェーズ1 |
-| 3 | 計画と書き込み | `planner`・`plan_file`・`bq_writer`、`plan`と`upload` | 2〜3日 | テーブルの作成、検証用のデータセット |
-| 4 | 取得の本体 | `run`、`status`、ログ | 2〜3日 | フェーズ3 |
-| 5 | 障害の試験とリハーサル | 試験の記録 | 1〜2日 | フェーズ4 |
-| 6 | 件数の確認とリフレッシュ | `verify`、`sql/verify_counts.sql`、範囲を指定した`plan` | 1日 | フェーズ3 |
-| 7 | 初期ロードの実施 | 全14リソースのロード、`verify`の結果 | 実行に3〜5日 | フェーズ5、利用量の合意（設計書14章の未決7） |
+| フェーズ | 内容 | 主な成果物 | 目安 |
+| --- | --- | --- | --- |
+| 0 | 土台 | `pyproject.toml`、テストと検査の入口 | 0.5日 |
+| 1 | 偽のCoupa | データの生成、障害の注入 | 1〜1.5日 |
+| 2 | 取得の部品 | `settings`・`auth`・`http`・`paginate` | 1.5〜2日 |
+| 3 | 計画と書き込み | `planner`・`plan_file`・`Sink`・`SqliteSink`、`plan`と`upload` | 2日 |
+| 4 | 取得の本体 | `run`、`status`、ログ | 2日 |
+| 5 | 結果の閲覧 | `show`、SQLiteのビュー | 1日 |
+| 6 | 障害の試験 | 自動の試験、Windowsでの確認 | 1日 |
+| **M1** | **作りきり** | **手元で`plan`→`run`→`show`が通る** | **計9〜10日** |
+| 7 | 実環境への接続 | `BigQuerySink`、`record_tracking_resources`の読み込み、`scripts/probe.py`と計測結果 | 3〜4日 |
+| 8 | 判断と構想の改訂 | 構想v0.4、見積もりの更新 | 0.5日 |
+| 9 | 件数の確認 | `verify`、`sql/verify_counts.sql` | 1日 |
+| 10 | 初期ロードの実施 | 全14リソースのロード、`verify`の結果 | 実行に3〜5日 |
 
-開発は合計で約10〜13日、そのあと初期ロードの実行に数日かかる。目安は1人で進めた場合で、外部の待ち（9章）を含まない。フェーズ6はフェーズ4・5と並行してよい。
+目安は1人で進めた場合で、外部の待ち（11章）を含まない。フェーズ7以降に要るOAuthクライアントとサービスアカウントのキーは待ちが長くなりやすいので、M1を作っている間に依頼しておく。
 
-## 3. フェーズ0: 土台
+## 3. M1までの構成
 
-### 作業
+### 3.1 外との境目
 
-- `pyproject.toml`を作る。`requires-python = ">=3.14"`、依存は`httpx`と`google-cloud-bigquery`の2つ、`[project.scripts]`に`record-tracking = "coupa_record_tracking_loader.cli:main"`を書く
-- 開発用の依存（`[dependency-groups] dev`）に`pytest`、`ruff`、`pyright`を入れる。実行時の依存は増やさない
-- `.python-version`（3.14）、`.gitignore`（`.env`、`*.json`のキー、`logs/`、`data/`、`plans/`、`.venv/`）、`.gitattributes`（`* text=auto eol=lf`）、`.env.example`、`README.md`の骨組みを置く
-- `src/coupa_record_tracking_loader/`の空のモジュールと、`cli.py`の`argparse`の骨組み（5つのサブコマンドの`--help`だけ）を作る
+```
+           ┌────────────── 同じコード ──────────────┐
+  Coupa ── │ auth / http / paginate → run → Sink    │ ── 書き込み先
+           └────────────────────────────────────────┘
+  M1:  偽のCoupa（httpx.MockTransport）          SqliteSink
+  M1後: 本物のCoupa（httpx.HTTPTransport）       BigQuerySink
+```
 
-### テストの方針
+切り替えは`.env`で行う。
 
-- Coupaへの呼び出しは、`httpx.MockTransport`で差し替えてテストする。`respx`などのモックのライブラリは入れない
-- BigQueryへの書き込みは、`bq_writer.py`の中で「load jobを投入する」「jobを取得する」の2つだけを使う小さな`Protocol`に切り出し、テストでは偽物を渡す
-- 本物のBigQueryを使う試験は、検証用のデータセットに対して手で実行するものとし、`pytest`の既定の実行からは外す（`-m integration`）
+| 変数 | 値 | 内容 |
+| --- | --- | --- |
+| `SOURCE` | `fake`（既定）、`coupa` | 取得元 |
+| `FAKE_SCENARIO` | ファイルの場所 | 偽のCoupaのデータと障害の定義。既定は`examples/fake_scenario.json` |
+| `SINK` | `sqlite`（既定）、`bigquery` | 書き込み先 |
+| `SQLITE_PATH` | ファイルの場所 | 既定は`data/local.sqlite3` |
+| `RESOURCES_FROM` | `file`（既定）、`bigquery` | 対象リソースの設定の読み先。`file`のときは`examples/resources.json` |
 
-### 完了の条件
+`SOURCE=fake`のときは、Coupaの資格情報が無くても起動できる。
 
-macOSとWindowsの両方で、`uv run pytest`、`uv run ruff check`、`uv run ruff format --check`、`uv run pyright`が通り、`uv run record-tracking --help`が表示される。
+### 3.2 リポジトリの構成（構想8章への追加）
 
-## 4. フェーズ1: 疎通と計測
+```
+src/coupa_record_tracking_loader/
+  ...（構想8章のとおり）
+  sink.py                 # Sinkのインターフェース
+  sqlite_sink.py          # SQLiteへの書き込み
+  bq_writer.py            # BigQuerySink（フェーズ7）
+  resources.py            # 対象リソースの設定（ファイル、BigQuery）
+  show.py                 # 結果の閲覧
+  fake/
+    coupa.py              # 偽のCoupa（MockTransportのhandler）
+    data.py               # データの生成
+sql/
+  sqlite_schema.sql       # SQLiteのテーブルとビュー
+  verify_counts.sql       # フェーズ9
+examples/
+  resources.json          # record_tracking_resourcesの写し（14リソース）
+  fake_scenario.json      # 偽のCoupaのシナリオ
+```
 
-### 作業
+## 4. フェーズ0〜6: M1まで
+
+### 4.1 フェーズ0: 土台
+
+- `pyproject.toml`を作る。`requires-python = ">=3.14"`、依存は`httpx`と`google-cloud-bigquery`の2つ、`[project.scripts]`に`record-tracking = "coupa_record_tracking_loader.cli:main"`を書く。SQLiteは標準ライブラリの`sqlite3`を使うので、依存は増えない
+- 開発用の依存（`[dependency-groups] dev`）に`pytest`、`ruff`、`pyright`を入れる
+- `.python-version`（3.14）、`.gitignore`（`.env`、キー、`logs/`、`data/`、`plans/`、`.venv/`）、`.gitattributes`（`* text=auto eol=lf`）、`.env.example`、`README.md`の骨組みを置く
+- `cli.py`に`argparse`の骨組みを作る。サブコマンドは`plan`、`run`、`upload`、`status`、`show`、`verify`の6つにする（`show`は構想に無い。12章の指摘9）
+
+完了の条件: `uv run pytest`、`uv run ruff check`、`uv run ruff format --check`、`uv run pyright`が通り、`uv run record-tracking --help`が表示される。
+
+### 4.2 フェーズ1: 偽のCoupa
+
+`httpx.MockTransport`に渡すhandlerとして作る。外部のライブラリは使わない。
+
+#### 返すもの
+
+| エンドポイント | 振る舞い |
+| --- | --- |
+| `POST /oauth2/token` | トークンと`expires_in: 86399`を返す |
+| `GET /api/{resource}` | `id[gt]`、`id[lt_or_eq]`、`order_by=id`、`dir`、`limit`（50が上限）、`fields`を解釈して返す |
+
+#### データ
+
+シナリオのファイルで、リソースごとに件数、idの範囲、欠番の割合、乱数の種を決める。生成するデータは、本物に近い形にする。
+
+- idは1から始めず、欠番を含める
+- `updated-at`は`+09:00`付きの文字列にする
+- `status_field`の値を持たせる。持たないリソースも作る
+- 発注明細には`order-header-id`を持たせる
+- `fields`で指定していないキーも、全項目のときは返す
+
+#### 障害の注入
+
+シナリオのファイルで、リソース、ページ番号、回数を指定して起こす。
+
+| 障害 | 内容 |
+| --- | --- |
+| `429` | Retry-Afterあり・なしの両方 |
+| `5xx` | 500、502、503、504 |
+| `401` | トークンの失効 |
+| `connect_error`、`read_timeout` | 例外を投げる |
+| `unsorted` | 順序の崩れたページを返す |
+| `out_of_range` | `id_to`を超えるidを含める |
+| `ignore_fields` | `fields`を無視して全項目を返す |
+| `ignore_order_by` | `order_by`を無視する |
+
+完了の条件: 偽のCoupa自体のテストが通る。14リソースを数千件ずつ作るシナリオで、全件を取り出すのに数秒しかかからない。
+
+### 4.3 フェーズ2: 取得の部品
 
 | モジュール | 作るもの |
 | --- | --- |
-| `settings.py` | 環境変数を読み、`frozen`のdataclassにする。足りない変数は1つずつではなく、まとめて表示して止める。秘密情報の項目は`field(repr=False)`にし、ログや例外に出さない |
+| `settings.py` | 環境変数を読み、`frozen`のdataclassにする。足りない変数はまとめて表示して止める。秘密情報の項目は`field(repr=False)`にする。`SOURCE=fake`のときはCoupaの資格情報を求めない |
 | `auth.py` | client credentialsでトークンを取得する。取得後に5秒待つ。20時間で取り直す。401が返ったら1回だけ取り直す |
-| `http.py` | `httpx.Client`を1つ使い回す。`Accept: application/json`、タイムアウトの明示、プロセス全体で1つのレート制限器（トークンバケット、`time.monotonic`）、`match`文での応答の分類、指数バックオフとゆらぎ、Retry-After（秒数と日時の両方の形式）。`ConnectError`、`ReadTimeout`、`RemoteProtocolError`も再試行する。呼び出しごとに応答時間と再試行の回数を返す |
-| `paginate.py` | keyset paginationでページを順に返すジェネレーター。ページの検査（構想5.3）と、件数が50未満で終わる判定を持つ |
-| `scripts/probe.py` | 上の4つを使い、次の「測ること」を14リソースについて実行し、結果をJSONで`data/probe/`に書く |
+| `http.py` | `httpx.Client`を1つ使い回す。`Accept: application/json`、タイムアウトの明示、プロセス全体で1つのレート制限器、`match`文での応答の分類、指数バックオフとゆらぎ、Retry-After。`ConnectError`、`ReadTimeout`、`RemoteProtocolError`も再試行する |
+| `paginate.py` | keyset paginationでページを順に返す。ページの検査（構想5.3）と、件数が50未満で終わる判定を持つ |
 
-`probe`は構想の5つのコマンドに含めず、`uv run --env-file .env python scripts/probe.py`で起動する。
+時刻と待ちは、`clock`と`sleep`を引数で受け取る形にする。テストでは偽の時計を渡し、5秒の待ち、バックオフ、20時間でのトークンの更新を、実際には待たずに試す。
 
-### 測ること
+完了の条件: 偽のCoupaに対して、フェーズ1の障害のそれぞれで期待どおりに再試行、取り直し、失敗をする。
 
-| 項目 | 確かめ方 |
-| --- | --- |
-| スコープ | 14リソースそれぞれに`limit=1`で呼び、403が返らないこと。あわせて`/oauth2/scopes`でクライアントのスコープを確かめる（構想12章の未決2） |
-| 最大idと最小id | `order_by=id&dir=desc&limit=1`と`dir=asc&limit=1`が、それぞれ最大と最小のidを返すこと |
-| keyset paginationのクエリ | `id[gt]`と`id[lt_or_eq]`を同時に指定し、`order_by=id&dir=asc`で、範囲内のidが昇順に返ること。数ページ続けて取得し、ページの検査に通ること |
-| `fields`の効き | `fields`ありとなしで、返るキーとレスポンスのバイト数を比べる。キーの書き方が`updated-at`（ハイフン）と`updated_at`（アンダースコア）のどちらで効くかも試す。公式の例はアンダースコアで、構想11章の例はハイフンである |
-| 返る値の形 | `updated-at`の書式とタイムゾーン、`status_field`の列名と値、発注明細の`order-header-id`の有無 |
-| 発注ヘッダに含めた発注明細 | 発注ヘッダの一覧に`fields`で`order-lines`を含めたとき、数件のヘッダについて、明細の一覧APIで取った明細と件数とidが一致すること（途中で切られていないこと） |
-| 1ページあたりの時間 | リソースごとに20ページ程度を取得し、中央値と95パーセンタイルを出す。`fields`ありとなしの両方 |
-| BigQueryへの接続 | 担当者のWindows PCから、プロキシとサービスアカウントのキーを使い、`record_tracking_resources`を読み、検証用のデータセットの一時テーブルにload jobを1回実行する。`CERTIFICATE_VERIFY_FAILED`が出ないかをここで確かめる（構想10章） |
+### 4.4 フェーズ3: 計画と書き込み
 
-### 完了の条件
+#### `resources.py`
 
-14リソースすべてについて上の表の結果がそろい、`docs/probe-results.md`にまとまっている。このファイルには件数、時間、キーの名前だけを書き、レコードの中身は書かない。
-
-## 5. フェーズ2: 判断と構想の改訂
-
-フェーズ1の結果で、次を決める。
-
-| 決めること | 判断の材料 |
-| --- | --- |
-| 発注明細の取り方（構想12章の未決1） | 発注明細の一覧で`fields`が効くか。発注ヘッダに含めたときに明細が欠けないか。ヘッダに含める場合は設計書9章の手順2が変わるので、設計書の担当と合意する |
-| `fields`が効かないリソースの扱い | 全項目のまま取得し、時間の見積もりに反映する |
-| keyset paginationが通らないリソースの扱い | 対象から外すか、別の取り方を考える。この場合は初期ロードの範囲を見直す |
-| 全体の実行時間 | 1ページあたりの時間 × コール数で見積もりを更新し、並列にするか（構想12章の未決3）を決める材料にする |
-
-決めた内容と8章の指摘を反映し、構想をv0.4に改訂する。
-
-## 6. フェーズ3〜6: 本体
-
-### 6.1 フェーズ3: 計画と書き込み
+対象リソースの設定（エンドポイント、`status_field`、親のidの列、`full_load_chunk_ids`など）を読む。M1では`examples/resources.json`から読む。列の名前は、設計書付録の`record_tracking_resources`のDDLに合わせる。
 
 #### `planner.py`と`plan`コマンド
 
-- `record_tracking_resources`を読み、対象のリソースの設定を計画ファイルに写す
 - 最大idと最小idを取得し、最小idから`full_load_chunk_ids`の幅で範囲を分ける。最後の範囲の`id_to`は最大idにする。最小idから始めるのは、idが1から始まらないリソースで空の範囲を作らないためである
-- 計画IDはUUIDv7とし、計画ファイルは`plans/<計画ID>.json`に置く
+- `--resources`に加え、リフレッシュのために`--id-from`と`--id-to`を受け付け、指定した範囲だけの計画を作れるようにする
+- 計画IDはUUIDv7とし、計画ファイルは`plans/<計画ID>.json`に置く。リソースの設定は計画ファイルに写す
 
 #### `plan_file.py`
 
@@ -145,84 +197,146 @@ pending → fetching → fetched → rts_loaded → done
 | `rts_loaded` | RTSに書いたが、ロードの記録が終わっていない | ロードの記録だけを書き込む |
 | `done` | ロードの記録まで書いた | `status`が`failed`か`stopped`なら、`last_id + 1`から新しい試行を作る。`succeeded`なら何もしない |
 
-`load_cycle_id`は、その試行のロードの記録を書き終えるまで変えない。job IDが`load_cycle_id`から決まるので、変えると構想6.2の二重書き込みの防止が効かなくなるためである。
+`load_cycle_id`は、その試行のロードの記録を書き終えるまで変えない。job IDが`load_cycle_id`から決まるので、変えると二重書き込みの防止が効かなくなるためである。
 
 書き換えは一時ファイルに書いてから`os.replace`で置き換える。Windowsでは、ウイルス対策ソフトやエディターがファイルを開いていると`PermissionError`になることがあるので、短い間隔で数回やり直す。
 
-#### `bq_writer.py`と`upload`コマンド
+#### `Sink`と`SqliteSink`
 
-- NDJSONはUTF-8、改行はLFで書く。日時はUTCのISO 8601で書く
-- load jobの設定は、`NEWLINE_DELIMITED_JSON`、`WRITE_APPEND`、`CREATE_NEVER`、`max_bad_records = 0`とする。スキーマは自動検出せず、書き込み先のテーブルのスキーマに従わせる
-- jobが終わったら、`output_rows`がNDJSONの行数と一致することを確かめる
-- 409が返ったら、すぐに書き込み済みとはせず、`get_job`でそのjobの結果を見る（8章の指摘1）
+`Sink`は次の2つだけを持つ。
 
-| 409のあとに見たjobの状態 | 扱い |
-| --- | --- |
-| 成功して終わっている | 書き込み済みとする |
-| 実行中 | 終わるまで待ち、結果で判断する |
-| 失敗して終わっている | job IDの末尾に`_r1`、`_r2`のように番号を付けて投入し直す。使ったjob IDは計画ファイルに書く |
+```python
+class Sink(Protocol):
+    def load(self, *, table: str, ndjson_path: Path, job_id: str) -> LoadResult: ...
+    def get_job(self, job_id: str) -> JobState | None: ...
+```
 
-- `code_version`は、`git rev-parse --short HEAD`と`git status --porcelain`で作る。`git`が無い環境では`unknown`とする
+`LoadResult`は、書き込んだ行数と、job IDがすでにあったか（BigQueryの409に当たる）を返す。`run`と`upload`は`Sink`だけを見て、書き込み先がSQLiteかBigQueryかを知らない。
+
+`SqliteSink`は次のように作る。
+
+- テーブルは`sql/sqlite_schema.sql`で作る。`record_tracking_satellite`と`record_tracking_load_cycles`は、設計書付録のDDLと同じ列にする。日時はUTCのISO 8601の文字列で持つ
+- `load_jobs`表（`job_id`が主キー、テーブル名、行数、状態、時刻）を持つ。行の追加と`load_jobs`への1行の追加を1つのトランザクションで行う。job IDがすでにあれば何も書かず、「すでにある」と返す。BigQueryの409と同じ振る舞いになる
+- 1つのNDJSONは1つのトランザクションで書く。途中で失敗したら何も残らない（BigQueryのload jobと同じく、全部か何もないか）
+- `PRAGMA journal_mode = WAL`にし、`run`の実行中でも別のターミナルから`show`で読めるようにする
+
+#### NDJSONと`upload`コマンド
+
+- NDJSONはUTF-8、改行はLFで、`data/<load_cycle_id>.ndjson`に書く。日時はUTCのISO 8601で書く
 - `upload`は、計画ファイルの`fetched`と`rts_loaded`の試行を探し、残りを書き込む
+- `code_version`は、`git rev-parse --short HEAD`と`git status --porcelain`で作る。`git`が無い環境では`unknown`とする
 
-#### テスト
+完了の条件: 同じ範囲の`upload`を2回実行しても行が増えない。
 
-- NDJSONの形式（日時、NULL、列の名前）
-- 409の3つの場合、5xxのあとの再投入、`output_rows`の不一致
-- 状態の移り方と、各状態からの再実行
-- 計画ファイルの置き換え
-
-#### 完了の条件
-
-検証用のデータセットで、同じ範囲の`upload`を2回実行しても行が増えない。
-
-### 6.2 フェーズ4: 取得の本体
+### 4.5 フェーズ4: 取得の本体
 
 - `run`: 計画ファイルの範囲を順に処理する。ページごとに行を`RtsRow`にしてメモリに集め、範囲を取得し終えたらNDJSONを書き、RTS、ロードの記録の順に書き込む
 - 構想5.5の失敗と停止を実装する。Ctrl+Cは`signal`でフラグを立て、ページの区切りで止める。2回目のCtrl+Cでは、待たずに止める
-- 行が1件も無い範囲は、RTSのload jobを投入せず、ロードの記録だけを書く。空のファイルでjobを作らないためである（8章の指摘3）
-- 続けて決まった数の範囲が`failed`になったら、`run`を止める。トークンの失効やネットワークの断で、残りの範囲をすべて失敗させないためである（8章の指摘7）
+- 行が1件も無い範囲は、RTSへの書き込みをせず、ロードの記録だけを書く
+- 続けて決まった数の範囲が`failed`になったら、`run`を止める。トークンの失効やネットワークの断で、残りの範囲をすべて失敗させないためである
+- 書き込みに失敗したときは、NDJSONを残して次の範囲に進む（構想5.4）
 - `logging_setup.py`: `logs/<開始日時>_<コマンド>.log`にJSON Linesで書く。`httpx`と`google`のロガーは`WARNING`以上にし、トークンや秘密情報がログに出ないようにする。コンソールには範囲ごとの進捗だけを出す
-- `status`: 計画ファイルを読み、リソースごとの範囲の数を状態別に数え、平均のページ時間から残りの時間を出す。`--bq`を付けたときは、`record_tracking_load_cycles`の件数も並べる
+- `status`: 計画ファイルを読み、リソースごとの範囲の数を状態別に数え、平均のページ時間から残りの時間を出す
 
-完了の条件: 担当者のWindows PCで、件数の少ないリソース1つを、検証用のデータセットに対して`plan`、`run`、`status`の順で最後まで通せる。
+完了の条件: `SOURCE=fake`、`SINK=sqlite`で、14リソースの`plan`、`run`、`status`が最後まで通る。
 
-### 6.3 フェーズ5: 障害の試験とリハーサル
+### 4.6 フェーズ5: 結果の閲覧
 
-検証用のデータセットで、次の試験を行う。
+`show`は、SQLiteに入った結果をターミナルに表で出す。表の整形は標準ライブラリで書き、依存は増やさない。
+
+| コマンド | 出すもの |
+| --- | --- |
+| `show` | リソースごとの概要。行数、idの数、最小と最大のid、ロードの回数（`succeeded`、`failed`、`stopped`の別）、最後にロードした時刻 |
+| `show cycles [--resource X] [--status failed]` | ロードの記録の一覧。`load_cycle_id`、範囲、`last_id`、`completed`、行数、時刻 |
+| `show id --resource X --id N` | 1つのidについて、RTSに入っているすべての版（`src_updated_at`、`src_status`、`load_cycle_id`） |
+| `show check` | 整合の検査。結果を「OK」「NG」と件数で出す |
+
+`show check`で確かめるのは次のとおりである。フェーズ6の試験の判定にも、実環境でのSQLの確認にも、同じ内容を使う。
+
+- `(resource, id, load_cycle_id)`の重複が0件である
+- ロードの記録の各行について、`load_cycle_id`が同じRTSの行が、`id_from`から`last_id`の間に収まっている
+- RTSにあってロードの記録が無い`load_cycle_id`が0件である
+- 計画ファイルの範囲のうち、`succeeded`のロードで覆われていない部分がない（`--plan`を付けたとき）
+
+同じ集計を`sql/sqlite_schema.sql`のビュー（`v_resource_summary`、`v_cycles`、`v_check`）としても置く。`show`はビューを読むだけにし、DB Browser for SQLiteなどの道具で開いたときにも同じ表を見られるようにする。
+
+完了の条件: フェーズ4のロードのあと、`show`の各コマンドで結果を確かめられ、`show check`がすべてOKになる。
+
+### 4.7 フェーズ6: 障害の試験
+
+偽のCoupaの障害と、`Sink`の偽物で、次を`pytest`の試験にする。どれも最後に`show check`がOKになることを確かめる。
 
 | 試験 | 起こし方 | 期待する結果 |
 | --- | --- | --- |
-| Ctrl+Cで止める | `run`の途中で押す | `status = stopped`の行が入り、再実行で`last_id + 1`から続く |
-| プロセスの強制終了 | `taskkill /F` | BigQueryに何も入らず、再実行でその範囲を最初から取得する |
-| 書き込みの失敗 | 書き込み先のテーブル名を一時的に変える | NDJSONが残り、次の範囲に進む。あとの`upload`で書き込める |
-| 書き込みと計画の更新の間での停止 | テスト用の環境変数で、書き込みの直後に例外を起こす | 再実行で409になり、行が二重に入らない |
-| ネットワークの断 | Wi-Fiを切る | 再試行し、上限を超えたら`failed`になる。続けて失敗したら`run`が止まる |
-| トークンの失効 | テスト用にトークンを壊す | 401のあとに取り直して続く |
-| ページの検査の失敗 | `MockTransport`で順序の崩れたページを返す | `failed`と理由が入る |
+| Ctrl+Cで止める | 決まったページの取得後に停止のフラグを立てる | `status = stopped`の行が入り、再実行で`last_id + 1`から続く |
+| プロセスの異常終了 | 決まったページで例外を投げて抜ける | 何も書かれず、再実行でその範囲を最初から取得する |
+| 書き込みの失敗 | `Sink`の偽物で失敗させる | NDJSONが残り、次の範囲に進む。あとの`upload`で書き込める |
+| 書き込みと計画の更新の間での停止 | RTSへの書き込みの直後に例外を投げて抜ける | 再実行で「すでにある」となり、行が二重に入らない |
+| 前のjobが失敗していた | `load_jobs`に失敗のjobを置いておく | 別のjob ID（`_r1`）で書き込む |
+| 再試行の上限 | 503を上限より多く返す | `failed`と`last_id`が入る |
+| 続けての失敗 | `connect_error`を返し続ける | 決まった数の範囲で`run`が止まる |
+| トークンの失効 | 401を返す | 取り直して続く |
+| ページの検査の失敗 | `unsorted`、`out_of_range`、`ignore_order_by` | `failed`と理由が入る |
+| `fields`が効かない | `ignore_fields` | 警告がログに出て、取得は続く |
 
-試験のたびに、次のSQLで確かめる。
+加えて、担当者のWindows PCで、本物のCtrl+Cと`taskkill /F`を1回ずつ試す。
 
-- RTSで、`(resource, id, load_cycle_id)`の重複が0件である
-- ロードの記録の各行について、同じ`load_cycle_id`のRTSの行があり、範囲のidが`id_from`から`last_id`の間に収まっている
+完了の条件（M1）: 上の試験がmacOSとWindowsで通り、Windowsで`plan`→`run`→`show`を手で通せる。
 
-完了の条件: すべての試験で期待する結果になり、`docs/test-records.md`に記録がある。
+## 5. M1で置く仮定
 
-### 6.4 フェーズ6: 件数の確認とリフレッシュ
+偽のCoupaは、次の仮定で作る。フェーズ7で最初に確かめ、違っていたら偽のCoupaと本体の両方を直す。
 
-- `sql/verify_counts.sql`を書く。リソースごとに、RTSのidの数とBronzeのidの数を比べる。Bronzeのテーブル名とリソースの対応は、9章で確かめる
+| 仮定 | 違っていたときに直す場所 |
+| --- | --- |
+| `id[gt]`と`id[lt_or_eq]`を同時に指定でき、`order_by=id&dir=asc`で昇順に返る | `paginate.py`。取り方を変える必要がある |
+| `dir=desc&limit=1`で最大のidが取れる | `planner.py` |
+| `fields`はJSONの配列で指定し、キーはハイフン（`updated-at`）で書く | `examples/resources.json`のキーの名前 |
+| `updated-at`はタイムゾーン付きのISO 8601で返る | `RtsRow`への変換 |
+| 1ページの上限は50件 | `paginate.py`の終わりの判定 |
+| トークンの応答は`access_token`と`expires_in`を持つ | `auth.py` |
+
+キーの書き方は、公式の例（`invoice_number`）がアンダースコアで、構想11章の例（`updated-at`）がハイフンである。どちらでも動くように、キーの名前はコードに書かず、リソースの設定から読む。
+
+## 6. フェーズ7〜10: M1のあと
+
+### 6.1 フェーズ7: 実環境への接続
+
+| 作業 | 内容 |
+| --- | --- |
+| `BigQuerySink` | load jobで書く。`NEWLINE_DELIMITED_JSON`、`WRITE_APPEND`、`CREATE_NEVER`、`max_bad_records = 0`。jobが終わったら`output_rows`がNDJSONの行数と一致することを確かめる。409のあとは`get_job`で結果を見る（12章の指摘1） |
+| `resources.py` | `RESOURCES_FROM=bigquery`で`record_tracking_resources`から読む |
+| `scripts/probe.py` | 14リソースについて、5章の仮定、スコープ、`fields`の効き（バイト数）、1ページあたりの時間（中央値と95パーセンタイル）、発注ヘッダに含めた発注明細の欠けを測り、`docs/probe-results.md`にまとめる |
+| 接続の確認 | 担当者のWindows PCから、プロキシとサービスアカウントのキーでBigQueryに書けること。`CERTIFICATE_VERIFY_FAILED`が出ないこと |
+| 検証用のデータセットでの試験 | フェーズ6の試験のうち、Ctrl+C、`taskkill /F`、書き込みの失敗を、`SINK=bigquery`で手で行う。`show check`と同じ内容をSQLで確かめる |
+
+SQLiteは、M1のあとも`SINK=sqlite`で使える状態に残す。本番の前の小さな試し取りや、BigQueryに入れる前の中身の確認に使う。
+
+### 6.2 フェーズ8: 判断と構想の改訂
+
+| 決めること | 判断の材料 |
+| --- | --- |
+| 発注明細の取り方（構想12章の未決1） | 発注明細の一覧で`fields`が効くか。発注ヘッダに含めたときに明細が欠けないか。ヘッダに含める場合は設計書9章の手順2が変わるので、設計書の担当と合意する |
+| `fields`が効かないリソースの扱い | 全項目のまま取得し、時間の見積もりに反映する |
+| keyset paginationが通らないリソースの扱い | 対象から外すか、別の取り方を考える |
+| 全体の実行時間 | 1ページあたりの時間 × コール数で見積もりを更新し、並列にするか（構想12章の未決3）を決める材料にする |
+
+決めた内容と12章の指摘を反映し、構想をv0.4に改訂する。
+
+### 6.3 フェーズ9: 件数の確認
+
+- `sql/verify_counts.sql`を書く。リソースごとに、RTSのidの数とBronzeのidの数を比べる
 - `verify`は、先にdry runで読み取り量を表示し、確認してから実行する
-- リフレッシュのために、`plan`に`--id-from`と`--id-to`を足し、指定した範囲だけの計画を作れるようにする。実行する条件（構想12章の未決4）はこの機能とは別に決める
 
-## 7. フェーズ7: 初期ロードの実施
+### 6.4 フェーズ10: 初期ロードの実施
 
-### 始める前
+始める前に、次をそろえる。
 
-- 設計書14章の未決7の合意（秒間の上限と並列数）を得て、Coupaの管理者とDataSpiderの担当に、実行の期間を伝える
-- Windows PCの電源の設定で、スリープと自動の再起動を止める（`powercfg`、Windows Updateの再起動の時間帯）。構想ではスリープへの対応をしないと決めているので、運用で防ぐ
+- 設計書14章の未決7の合意（秒間の上限と並列数）を得て、Coupaの管理者とDataSpiderの担当に実行の期間を伝える
+- Windows PCの電源の設定で、スリープと自動の再起動を止める（`powercfg`、Windows Updateの再起動の時間帯）
 - `data/`と`logs/`のディスクの空きを確かめる
 
-### 進め方
+進め方は次のとおりである。
 
 1. 件数の少ないリソースから始め、本番のテーブルで1リソースを最後まで通す。ここで本番の1ページあたりの時間を測り、残りの見積もりを直す
 2. 残りの小さいリソースを流す
@@ -230,40 +344,48 @@ pending → fetching → fetched → rts_loaded → done
 4. すべて終わったら、`upload`で残りが無いことを確かめ、`verify`を実行する
 5. 結果を設計書の担当に伝え、設計書10章と14章の未決2の担当の記述を直す（構想12章の未決5）
 
-## 8. 構想への指摘
-
-実装の前に、構想v0.4で次を決める。
-
-1. 409を「書き込み済み」とみなす扱い（構想6.2）。409は「そのjob IDのjobがすでにある」という意味で、そのjobが成功したとは限らない。前のjobが失敗していた場合に書き込み済みとすると、その範囲のRTSの行が抜ける。`get_job`で結果を見てから判断する（6.1）
-2. 計画ファイルの状態（構想6.1）。「未着手、取得中、完了」の3つでは、NDJSONを書いたがBigQueryに書き込めていない範囲と、RTSだけ書けた範囲を表せない。`fetched`と`rts_loaded`を足し、範囲ごとに試行の一覧を持つ（6.1）
-3. 行が0件の範囲の扱い。RTSのjobは投入せず、ロードの記録だけを書く
-4. `fields`のキーの書き方。ハイフンとアンダースコアのどちらで効くかを、フェーズ1で確かめる
-5. 範囲の始まり。1からではなく、最小のidから始める
-6. `status`コマンドの中身。構想にはコマンドの名前しかない。6.2の内容にする
-7. 続けて失敗したときの打ち切り。構想5.5では範囲ごとに失敗を書いて次へ進むので、ネットワークが切れたままだと全範囲が`failed`になる
-8. 失敗の理由を書く場所。構想5.5の「理由を書く」に当たる列が、`record_tracking_load_cycles`のDDLにあるかを確かめる。無ければログにだけ書く
-
-## 9. 前提として必要なもの
+## 7. 前提として必要なもの
 
 | もの | 用途 | 誰に頼むか | 要るフェーズ |
 | --- | --- | --- | --- |
-| OAuthクライアント（client credentials、14リソースの読み取りのスコープ） | Coupaの呼び出し | Coupaの管理者 | 1 |
-| サービスアカウントのキー | BigQuery | GCPの管理者 | 1 |
-| サービスアカウントの権限 | `BQ_JOB_PROJECT`での`bigquery.jobUser`、書き込み先のテーブルへの追記、`record_tracking_resources`とBronzeのテーブルの読み取り | GCPの管理者 | 1、3、6 |
-| 検証用のデータセット（本番と同じDDLのテーブル） | フェーズ3〜5の試験 | procurement-management、または自分で作る | 3 |
-| 本番のテーブル（設計書付録のDDL）と`record_tracking_resources`の中身 | 本番のロード | procurement-management | 3（中身の確認）、7 |
-| リソースとBronzeのテーブルの対応 | `verify` | Bronzeの担当 | 6 |
-| 利用量の合意（設計書14章の未決7） | 本番のロード | Coupaの管理者、DataSpiderの担当 | 7 |
+| 設計書付録のDDL | SQLiteのテーブルと`examples/resources.json`の形 | 手元の設計書 | 3 |
+| OAuthクライアント（client credentials、14リソースの読み取りのスコープ） | Coupaの呼び出し | Coupaの管理者 | 7 |
+| サービスアカウントのキーと権限（`BQ_JOB_PROJECT`での`bigquery.jobUser`、書き込み先のテーブルへの追記、`record_tracking_resources`とBronzeのテーブルの読み取り） | BigQuery | GCPの管理者 | 7、9 |
+| 検証用のデータセット（本番と同じDDLのテーブル） | フェーズ7の試験 | procurement-management、または自分で作る | 7 |
+| 本番のテーブルと`record_tracking_resources`の中身 | 本番のロード | procurement-management | 7、10 |
+| リソースとBronzeのテーブルの対応 | `verify` | Bronzeの担当 | 9 |
+| 利用量の合意（設計書14章の未決7） | 本番のロード | Coupaの管理者、DataSpiderの担当 | 10 |
 | リポジトリの置き場所 | このリポジトリにはまだoriginが無い。社内のコードをどこに置くかを決める | 担当者 | 0 |
 
-OAuthクライアントとサービスアカウントは、待ちが長くなりやすいので、フェーズ0と並行して今日から依頼する。
+M1に要るのは設計書付録のDDLだけである。フェーズ7以降に要るものは、M1を作っている間に依頼しておく。
 
-## 10. リスク
+## 8. リスク
 
 | リスク | 起きたときの影響 | 対応 |
 | --- | --- | --- |
-| 一部のリソースで`order_by=id`や`id`の範囲指定が効かない | そのリソースはkeyset paginationで取れない | フェーズ1で全リソースを確かめ、フェーズ2で扱いを決める。実行時はページの検査で止まる |
-| `fields`が効かないリソースが多い | 1ページの時間が延び、全体が80時間を超える | フェーズ2で見積もりを直し、並列にするかを未決7の合意に含める |
-| 社内のプロキシがTLSを検査している | CoupaにもBigQueryにも接続できない | フェーズ1で確かめる。起きたら証明書の扱いを構想に足す |
-| 数日にわたる実行の途中で、PCの再起動やスリープが起きる | 取得中の範囲1つ分を失う | 電源の設定で防ぐ。起きても再実行で続きから取れることを、フェーズ5で確かめておく |
-| 一覧に出ないレコードがある（設計書14章の未決6） | RTSの件数がBronzeより少なくなる | フェーズ7の`verify`で差を出し、設計書の担当と扱いを決める |
+| 5章の仮定が外れる | M1で作った取得の処理を直す | 外との境目を`paginate.py`とリソースの設定に寄せておき、直す場所を限る。フェーズ7の最初に確かめる |
+| 偽のCoupaが本物と違う振る舞いをする | M1の試験が通っても、本番で失敗する | フェーズ7の計測で得た応答の例を、偽のCoupaのテストのデータに取り込む |
+| 一部のリソースで`order_by=id`や`id`の範囲指定が効かない | そのリソースはkeyset paginationで取れない | フェーズ8で扱いを決める。実行時はページの検査で止まる |
+| `fields`が効かないリソースが多い | 1ページの時間が延び、全体が80時間を超える | フェーズ8で見積もりを直し、並列にするかを未決7の合意に含める |
+| 社内のプロキシがTLSを検査している | CoupaにもBigQueryにも接続できない | フェーズ7で確かめる。起きたら証明書の扱いを構想に足す |
+| 数日にわたる実行の途中で、PCの再起動やスリープが起きる | 取得中の範囲1つ分を失う | 電源の設定で防ぐ。起きても再実行で続きから取れることを、フェーズ6で確かめておく |
+| 一覧に出ないレコードがある（設計書14章の未決6） | RTSの件数がBronzeより少なくなる | フェーズ10の`verify`で差を出し、設計書の担当と扱いを決める |
+
+## 9. 構想への指摘
+
+構想v0.4で、次を決める。
+
+1. 409を「書き込み済み」とみなす扱い（構想6.2）。409は「そのjob IDのjobがすでにある」という意味で、そのjobが成功したとは限らない。前のjobが失敗していた場合に書き込み済みとすると、その範囲のRTSの行が抜ける。`get_job`で結果を見てから判断し、失敗していれば`_r1`のように番号を付けたjob IDで投入し直す
+2. 計画ファイルの状態（構想6.1）。「未着手、取得中、完了」の3つでは、NDJSONを書いたがBigQueryに書き込めていない範囲と、RTSだけ書けた範囲を表せない。`fetched`と`rts_loaded`を足し、範囲ごとに試行の一覧を持つ（4.4）
+3. 行が0件の範囲の扱い。RTSには書かず、ロードの記録だけを書く
+4. `fields`のキーの書き方。ハイフンとアンダースコアのどちらで効くかを、フェーズ7で確かめる
+5. 範囲の始まり。1からではなく、最小のidから始める
+6. `status`コマンドの中身。構想にはコマンドの名前しかない。4.5の内容にする
+7. 続けて失敗したときの打ち切り。構想5.5では範囲ごとに失敗を書いて次へ進むので、ネットワークが切れたままだと全範囲が`failed`になる
+8. 失敗の理由を書く場所。構想5.5の「理由を書く」に当たる列が、`record_tracking_load_cycles`のDDLにあるかを確かめる。無ければログにだけ書く
+9. SQLiteと`show`の追加。構想7.2では、途中経過をSQLiteに持つ案を採らなかった。今回のSQLiteは途中経過ではなく書き込み先の1つで、どこから続けるかは引き続き計画ファイルで決める。構想の7.1、7.2、8章、9章に、`Sink`、`SqliteSink`、`show`、`SOURCE`、`SINK`を足す
+
+## 改訂履歴
+
+- v0.2（2026-12-01）: 実環境への接続を後に回し、偽のCoupaとSQLiteで手元で作りきる順番に入れ替えた。M1（作りきり）を置いた。`Sink`、`SqliteSink`、結果の閲覧（`show`）、偽のCoupaのフェーズを足した。障害の試験を`pytest`で自動にした。疎通と計測はフェーズ7に移した
+- v0.1（2026-12-01）: 初版

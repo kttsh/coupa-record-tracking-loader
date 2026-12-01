@@ -1,0 +1,25 @@
+# 秘密情報
+.env
+keys/
+*.pem
+*.p12
+*-key.json
+*service-account*.json
+
+# 実行時に作るもの
+logs/
+data/
+plans/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+dist/
+*.egg-info/
+
+# OS
+.DS_Store
+Thumbs.db

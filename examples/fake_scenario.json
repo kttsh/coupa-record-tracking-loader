@@ -1,0 +1,25 @@
+{
+  "updated_at_range": ["2023-04-01T00:00:00+09:00", "2026-11-30T23:59:59+09:00"],
+  "resources": {
+    "purchase_orders":        {"api_path": "/api/purchase_orders",        "count": 3000, "id_start": 120001, "gap_ratio": 0.05, "seed": 101, "status_field": "status"},
+    "purchase_order_lines":   {"api_path": "/api/purchase_order_lines",   "count": 6000, "id_start": 450001, "gap_ratio": 0.92, "seed": 102, "status_field": "status",
+                               "parent": {"resource": "purchase_orders", "field": "order-header-id"}},
+    "invoices":               {"api_path": "/api/invoices",               "count": 2500, "id_start": 30001,  "gap_ratio": 0.10, "seed": 103, "status_field": "status"},
+    "requisitions":           {"api_path": "/api/requisitions",           "count": 2000, "id_start": 80001,  "gap_ratio": 0.20, "seed": 104, "status_field": "status"},
+    "receiving_transactions": {"api_path": "/api/receiving_transactions", "count": 2000, "id_start": 5001,   "gap_ratio": 0.05, "seed": 105, "status_field": "status",
+                               "status_values": ["created", "received", "voided"]},
+    "approvals":              {"api_path": "/api/approvals",              "count": 4000, "id_start": 900001, "gap_ratio": 0.95, "seed": 106, "status_field": "status",
+                               "status_values": ["pending", "approved", "rejected", "skipped"]},
+    "asn_headers":            {"api_path": "/api/asn/headers",            "count": 500,  "id_start": 101,    "gap_ratio": 0.02, "seed": 107, "status_field": "status",
+                               "status_values": ["draft", "submitted", "received"]},
+    "suppliers":              {"api_path": "/api/suppliers",              "count": 1500, "id_start": 2001,   "gap_ratio": 0.15, "seed": 108, "status_field": "status",
+                               "status_values": ["active", "inactive", "draft"]},
+    "users":                  {"api_path": "/api/users",                  "count": 800,  "id_start": 11,     "gap_ratio": 0.05, "seed": 109, "status_field": null},
+    "items":                  {"api_path": "/api/items",                  "count": 1200, "id_start": 70001,  "gap_ratio": 0.10, "seed": 110, "status_field": null},
+    "accounts":               {"api_path": "/api/accounts",               "count": 3000, "id_start": 15001,  "gap_ratio": 0.30, "seed": 111, "status_field": null},
+    "account_types":          {"api_path": "/api/account_types",          "count": 12,   "id_start": 3,      "gap_ratio": 0.10, "seed": 112, "status_field": null},
+    "addresses":              {"api_path": "/api/addresses",              "count": 900,  "id_start": 40001,  "gap_ratio": 0.05, "seed": 113, "status_field": null},
+    "uoms":                   {"api_path": "/api/uoms",                   "count": 60,   "id_start": 1,      "gap_ratio": 0.00, "seed": 114, "status_field": null}
+  },
+  "faults": []
+}
