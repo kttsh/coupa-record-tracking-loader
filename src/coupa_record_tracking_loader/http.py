@@ -222,6 +222,8 @@ class JsonResult:
     body: Any
     attempts: int
     elapsed: float
+    size: int = 0
+    """応答の本文のバイト数。`fields`の効きを測るのに使う（scripts/probe.py）。"""
 
 
 class CoupaClient:
@@ -254,6 +256,7 @@ class CoupaClient:
                         _decode_json(resp, path, attempts),
                         attempts,
                         self.sender.clock.monotonic() - started,
+                        len(resp.content),
                     )
                 case Action.REFRESH_TOKEN if not refreshed:
                     log.warning("GET %s: 401。トークンを取り直して再試行します", path)

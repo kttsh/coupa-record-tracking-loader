@@ -1,6 +1,6 @@
 # Coupa Record Tracking Satelliteローダー 開発計画
 
-- 版: v0.2（2026-12-01）
+- 版: v0.3（2026-12-02）
 - 前提資料: 「Coupa Record Tracking Satelliteローダー 構想 v0.3」（`docs/concept.md`、以下、構想）、「CoupaのRecord Tracking Satelliteと照合の設計 v0.2」（以下、設計書）
 - 想定読者: ローダーを実装し、動かす担当者
 
@@ -61,20 +61,30 @@
 ```
 src/coupa_record_tracking_loader/
   ...（構想8章のとおり）
-  sink.py                 # Sinkのインターフェース
+  sink.py                 # Sinkのインターフェースと、job IDで1回だけ書き込むload_once
   sqlite_sink.py          # SQLiteへの書き込み
-  bq_writer.py            # BigQuerySink（フェーズ7）
-  resources.py            # 対象リソースの設定（ファイル、BigQuery）
+  bq_writer.py            # BigQuerySinkと、record_tracking_resourcesの読み込み（フェーズ7）
+  resources.py            # 対象リソースの設定（ファイル、BigQuery）とAPIのキーの名前
+  rows.py                 # RTSの行、ロードの記録の行、NDJSON
+  runner.py               # runとuploadの本体（構想のbq_writer.pyのうち書き込みの順序の部分）
+  stop.py                 # Ctrl+Cでの停止
+  status.py               # statusの集計
   show.py                 # 結果の閲覧
+  verify.py               # 件数の確認（フェーズ9）
+  probe.py                # 実環境の計測（フェーズ7。scripts/probe.pyから呼ぶ）
   fake/
     coupa.py              # 偽のCoupa（MockTransportのhandler）
     data.py               # データの生成
 sql/
   sqlite_schema.sql       # SQLiteのテーブルとビュー
   verify_counts.sql       # フェーズ9
+config/
+  api_keys.json           # CoupaのAPIのキーの名前（updated-at、order-header-id）
 examples/
-  resources.json          # record_tracking_resourcesの写し（14リソース）
+  resources.json          # record_tracking_resourcesの写し（20行。ロードの対象は14リソース）
   fake_scenario.json      # 偽のCoupaのシナリオ
+scripts/
+  probe.py                # 実環境の計測（フェーズ7）
 ```
 
 ## 4. フェーズ0〜6: M1まで
@@ -97,7 +107,9 @@ examples/
 | エンドポイント | 振る舞い |
 | --- | --- |
 | `POST /oauth2/token` | トークンと`expires_in: 86399`を返す |
-| `GET /api/{resource}` | `id[gt]`、`id[lt_or_eq]`、`order_by=id`、`dir`、`limit`（50が上限）、`fields`を解釈して返す |
+| `GET /api/{resource}` | `id[gt]`、`id[lt_or_eq]`、`id[in]`、`order_by=id`、`dir`、`limit`（50が上限）、`fields`を解釈して返す |
+
+発注明細のシナリオに`parent.embedded_as`（`order-lines`）を書くと、発注ヘッダの各行に発注明細を埋め込んで返す。フェーズ7の計測（発注ヘッダに含めた発注明細の欠け）を手元で試すためである。
 
 #### データ
 
@@ -145,10 +157,23 @@ examples/
 
 対象リソースの設定（エンドポイント、`status_field`、親のidの列、`full_load_chunk_ids`など）を読む。M1では`examples/resources.json`から読む。列の名前は、設計書付録の`record_tracking_resources`のDDLに合わせる。
 
+DDLには、CoupaのAPIのキーの名前（`updated-at`、発注明細の`order-header-id`）を書く列が無い。`parent_id_column`はBronze側の列（`order_header_id`）で、APIのキーとは違う。APIのキーの名前は、ローダー専用の`config/api_keys.json`に書き、`RESOURCES_FROM`が`file`でも`bigquery`でも同じファイルを重ねる。`record_tracking_resources`の列は増やさない（2026-12-02決定）。
+
+```json
+{
+  "default": {"updated_at_key": "updated-at"},
+  "resources": {"purchase_order_lines": {"parent_id_key": "order-header-id"}}
+}
+```
+
+親を持つロードの対象（発注明細）に`parent_id_key`が無ければ、設定の誤りとして止める。
+
 #### `planner.py`と`plan`コマンド
 
 - 最大idと最小idを取得し、最小idから`full_load_chunk_ids`の幅で範囲を分ける。最後の範囲の`id_to`は最大idにする。最小idから始めるのは、idが1から始まらないリソースで空の範囲を作らないためである
-- `--resources`に加え、リフレッシュのために`--id-from`と`--id-to`を受け付け、指定した範囲だけの計画を作れるようにする
+- 最大idと最小idを取得したあと、`id[gt]=最大id`と`id[lt]=最小id`が空であることを確かめる。`order_by`が無視されると、最大でないidを最大idとみなし、それより大きいidがどの範囲にも入らないためである。1リソースにつき4回の呼び出しになる
+- `--resources`に加え、リフレッシュのために`--id-from`と`--id-to`を受け付け、指定した範囲だけの計画を作れるようにする。`--id-from`と`--id-to`は`--resources`と一緒にだけ使える（idの範囲はリソースごとに違うため）。範囲は最小idと最大idの内側に狭める
+- 計画ファイルには`source_instance_id`も書き、`run`と`upload`で`.env`の値と違えば止める
 - 計画IDはUUIDv7とし、計画ファイルは`plans/<計画ID>.json`に置く。リソースの設定は計画ファイルに写す
 
 #### `plan_file.py`
@@ -222,7 +247,9 @@ class Sink(Protocol):
 
 #### NDJSONと`upload`コマンド
 
-- NDJSONはUTF-8、改行はLFで、`data/<load_cycle_id>.ndjson`に書く。日時はUTCのISO 8601で書く
+- NDJSONはUTF-8、改行はLFで、`data/<load_cycle_id>.ndjson`に書く。日時はUTCのISO 8601（`2026-12-01T03:00:00.000000Z`）で書く
+- ロードの記録の1行も、取得し終えたときに`data/<load_cycle_id>.cycle.ndjson`に書く。`upload`は2つのファイルを書き込むだけで済み、取得したときの値（`started_at`、`api_calls`など）を失わない
+- NDJSONは書き込んだあとも消さない。中身を確かめるためと、書き込み先を作り直すときのためである
 - `upload`は、計画ファイルの`fetched`と`rts_loaded`の試行を探し、残りを書き込む
 - `code_version`は、`git rev-parse --short HEAD`と`git status --porcelain`で作る。`git`が無い環境では`unknown`とする
 
@@ -233,9 +260,9 @@ class Sink(Protocol):
 - `run`: 計画ファイルの範囲を順に処理する。ページごとに行を`RtsRow`にしてメモリに集め、範囲を取得し終えたらNDJSONを書き、RTS、ロードの記録の順に書き込む
 - 構想5.5の失敗と停止を実装する。Ctrl+Cは`signal`でフラグを立て、ページの区切りで止める。2回目のCtrl+Cでは、待たずに止める
 - 行が1件も無い範囲は、RTSへの書き込みをせず、ロードの記録だけを書く
-- 続けて決まった数の範囲が`failed`になったら、`run`を止める。トークンの失効やネットワークの断で、残りの範囲をすべて失敗させないためである
+- 続けて決まった数の範囲が`failed`になったら、`run`を止める。トークンの失効やネットワークの断で、残りの範囲をすべて失敗させないためである。数は`MAX_CONSECUTIVE_FAILURES`（既定は3）で決める。書き込みの失敗も数に入れる。書き込み先の資格情報が切れたまま数十時間取得を続けないためである
 - 書き込みに失敗したときは、NDJSONを残して次の範囲に進む（構想5.4）
-- `logging_setup.py`: `logs/<開始日時>_<コマンド>.log`にJSON Linesで書く。`httpx`と`google`のロガーは`WARNING`以上にし、トークンや秘密情報がログに出ないようにする。コンソールには範囲ごとの進捗だけを出す
+- `logging_setup.py`: `logs/<開始日時>_<コマンド>.log`にJSON Linesで書く。`httpx`と`google`のロガーは`WARNING`以上にし、トークンや秘密情報がログに出ないようにする。コンソールには範囲ごとの進捗と、警告以上（再試行、書き込みの失敗など）だけを出す
 - `status`: 計画ファイルを読み、リソースごとの範囲の数を状態別に数え、平均のページ時間から残りの時間を出す
 
 完了の条件: `SOURCE=fake`、`SINK=sqlite`で、14リソースの`plan`、`run`、`status`が最後まで通る。
@@ -253,10 +280,12 @@ class Sink(Protocol):
 
 `show check`で確かめるのは次のとおりである。フェーズ6の試験の判定にも、実環境でのSQLの確認にも、同じ内容を使う。
 
-- `(resource, id, load_cycle_id)`の重複が0件である
-- ロードの記録の各行について、`load_cycle_id`が同じRTSの行が、`id_from`から`last_id`の間に収まっている
-- RTSにあってロードの記録が無い`load_cycle_id`が0件である
-- 計画ファイルの範囲のうち、`succeeded`のロードで覆われていない部分がない（`--plan`を付けたとき）
+1. `(resource, id, load_cycle_id)`の重複が0件である
+2. 同じ`load_cycle_id`のロードの記録が2行以上ない
+3. RTSにあってロードの記録が無い`load_cycle_id`が0件である
+4. ロードの記録の各行について、`load_cycle_id`が同じRTSの行が、`id_from`から`last_id`の間に収まっている
+5. ロードの記録の`records`と、`load_cycle_id`が同じRTSの行数が一致する（一部だけ書けたロードを見つける）
+6. 計画ファイルの範囲が、ロードで覆われている（`--plan`を付けたとき）。`succeeded`のロードは`id_from`〜`id_to`を、`failed`と`stopped`のロードは`id_from`〜`last_id`を覆うとみなす。続きの試行は`last_id + 1`から始まるので、試行を合わせて範囲を覆えばよい
 
 同じ集計を`sql/sqlite_schema.sql`のビュー（`v_resource_summary`、`v_cycles`、`v_check`）としても置く。`show`はビューを読むだけにし、DB Browser for SQLiteなどの道具で開いたときにも同じ表を見られるようにする。
 
@@ -291,12 +320,15 @@ class Sink(Protocol):
 | --- | --- |
 | `id[gt]`と`id[lt_or_eq]`を同時に指定でき、`order_by=id&dir=asc`で昇順に返る | `paginate.py`。取り方を変える必要がある |
 | `dir=desc&limit=1`で最大のidが取れる | `planner.py` |
-| `fields`はJSONの配列で指定し、キーはハイフン（`updated-at`）で書く | `examples/resources.json`のキーの名前 |
+| `fields`はJSONの配列で指定し、キーはハイフン（`updated-at`）で書く | `config/api_keys.json`のキーの名前 |
+| `id[lt]`が使える（最小idの確かめ） | `planner.py` |
+| `id[in]`にカンマ区切りでidを並べられる（計測だけで使う） | `probe.py` |
+| 発注ヘッダに埋め込む発注明細のキーは`order-lines` | `scripts/probe.py`の`--embedded-key` |
 | `updated-at`はタイムゾーン付きのISO 8601で返る | `RtsRow`への変換 |
 | 1ページの上限は50件 | `paginate.py`の終わりの判定 |
 | トークンの応答は`access_token`と`expires_in`を持つ | `auth.py` |
 
-キーの書き方は、公式の例（`invoice_number`）がアンダースコアで、構想11章の例（`updated-at`）がハイフンである。どちらでも動くように、キーの名前はコードに書かず、リソースの設定から読む。
+キーの書き方は、公式の例（`invoice_number`）がアンダースコアで、構想11章の例（`updated-at`）がハイフンである。どちらでも動くように、キーの名前はコードに書かず、`config/api_keys.json`から読む。
 
 ## 6. フェーズ7〜10: M1のあと
 
@@ -326,7 +358,8 @@ SQLiteは、M1のあとも`SINK=sqlite`で使える状態に残す。本番の�
 ### 6.3 フェーズ9: 件数の確認
 
 - `sql/verify_counts.sql`を書く。リソースごとに、RTSのidの数とBronzeのidの数を比べる
-- `verify`は、先にdry runで読み取り量を表示し、確認してから実行する
+- `verify`は、先にdry runで読み取り量を表示し、確認してから実行する。`--yes`で確認を省き、`--resources`で対象を絞る
+- 結果は、リソースごとにRTSのidの数、Bronzeのidの数、両方にあるidの数、片方にだけあるidの数を出す。Bronzeにだけあるidは、一覧に出ないレコードか削除の候補である（設計書14章の未決6）
 
 ### 6.4 フェーズ10: 初期ロードの実施
 
@@ -386,6 +419,8 @@ M1に要るのは設計書付録のDDLだけである。フェーズ7以降に�
 9. SQLiteと`show`の追加。構想7.2では、途中経過をSQLiteに持つ案を採らなかった。今回のSQLiteは途中経過ではなく書き込み先の1つで、どこから続けるかは引き続き計画ファイルで決める。構想の7.1、7.2、8章、9章に、`Sink`、`SqliteSink`、`show`、`SOURCE`、`SINK`を足す
 
 ## 改訂履歴
+
+- v0.3（2026-12-02）: フェーズ3〜6（M1）と、フェーズ7・9のコードを作った結果を反映した。APIのキーの名前を`config/api_keys.json`に置いた。最大id・最小idの確かめの問い合わせ、ロードの記録のNDJSON、`show check`の検査の番号と覆いの定義、連続の失敗に書き込みの失敗を含めること、`MAX_CONSECUTIVE_FAILURES`、`verify`の引数、5章の仮定（`id[lt]`、`id[in]`、`order-lines`）を足した
 
 - v0.2（2026-12-01）: 実環境への接続を後に回し、偽のCoupaとSQLiteで手元で作りきる順番に入れ替えた。M1（作りきり）を置いた。`Sink`、`SqliteSink`、結果の閲覧（`show`）、偽のCoupaのフェーズを足した。障害の試験を`pytest`で自動にした。疎通と計測はフェーズ7に移した
 - v0.1（2026-12-01）: 初版

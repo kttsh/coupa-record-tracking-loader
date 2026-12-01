@@ -54,3 +54,21 @@ class FakeClock:
     def advance(self, seconds: float) -> None:
         if seconds > 0:
             self._elapsed += seconds
+
+
+def utc_iso(value: datetime) -> str:
+    """UTCのISO 8601で書く。
+
+    マイクロ秒まで常に書き、文字列の並びが時刻の並びと一致するようにする。
+    """
+    if value.tzinfo is None:
+        raise ValueError(f"タイムゾーンの無い日時はUTCに直せません: {value}")
+    return value.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def parse_utc(value: str) -> datetime:
+    """タイムゾーン付きのISO 8601を読み、UTCに直す。タイムゾーンが無ければValueError。"""
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        raise ValueError(f"タイムゾーンがありません: {value}")
+    return parsed.astimezone(UTC)

@@ -1,0 +1,67 @@
+from coupa_record_tracking_loader.settings import Settings
+from coupa_record_tracking_loader.verify import build_query, run_verify
+from tests.conftest import scenario_resources
+from tests.fake_bigquery import FakeBigQuery
+from tests.test_bq_writer import BQ_ENV
+
+RESOURCES = list(scenario_resources().values())
+
+
+def test_query_reads_each_bronze_table() -> None:
+    sql = build_query("proj", "bronze", RESOURCES)
+    assert "`proj.bronze.record_tracking_satellite`" in sql
+    for r in RESOURCES:
+        assert f"SELECT '{r.resource}' AS resource, id FROM `proj.bronze.{r.bronze_table}`" in sql
+    assert sql.count("\n    UNION ALL\n") == len(RESOURCES) - 1
+    assert all(line.startswith("--") for line in sql.splitlines() if "$" in line), "埋め残しが無い"
+
+
+def test_dry_run_first_and_declining_runs_nothing() -> None:
+    bq = FakeBigQuery()
+    out: list[str] = []
+    code = run_verify(
+        Settings.from_env(BQ_ENV),
+        RESOURCES,
+        assume_yes=False,
+        client=bq,
+        ask=lambda _: "n",
+        out=out.append,
+    )
+    assert code == 1
+    assert len(bq.queries) == 1
+    config = bq.queries[0][1]
+    assert config is not None
+    assert config.dry_run  # pyright: ignore[reportUnknownMemberType]
+    assert "3.00 GiB" in out[0]
+
+
+def test_runs_after_confirmation_and_prints_table() -> None:
+    bq = FakeBigQuery(
+        query_rows=[
+            {
+                "resource": "users",
+                "rts_ids": 30,
+                "bronze_ids": 29,
+                "both_ids": 29,
+                "only_in_rts": 1,
+                "only_in_bronze": 0,
+            }
+        ]
+    )
+    out: list[str] = []
+    code = run_verify(
+        Settings.from_env(BQ_ENV),
+        RESOURCES,
+        assume_yes=False,
+        client=bq,
+        ask=lambda _: "y",
+        out=out.append,
+    )
+    assert code == 0
+    assert len(bq.queries) == 2
+    config = bq.queries[1][1]
+    assert config is not None
+    names = [str(p.name) for p in config.query_parameters]  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    assert names == ["source_instance_id", "resources"]
+    assert "users" in out[1]
+    assert "RTSにもBronzeにも行が無いリソース: purchase_orders, purchase_order_lines" in out[2]

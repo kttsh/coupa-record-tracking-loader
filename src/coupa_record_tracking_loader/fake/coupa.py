@@ -3,8 +3,10 @@
 | エンドポイント | 振る舞い |
 | --- | --- |
 | `POST /oauth2/token` | client credentialsでトークンを発行する。`expires_in`は86399 |
-| `GET /api/...` | `id[gt]`、`id[gt_or_eq]`、`id[lt]`、`id[lt_or_eq]`、`order_by=id`、`dir`、
-|                | `limit`（50が上限）、`fields`を解釈して、JSONの配列を返す |
+| `GET /api/...` | `id[gt]`、`id[gt_or_eq]`、`id[lt]`、`id[lt_or_eq]`、`id[in]`（カンマ区切り）、
+|                | `order_by=id`、`dir`、`limit`（50が上限）、`fields`を解釈して、JSONの配列を返す |
+
+子のシナリオに`parent.embedded_as`があれば、親の一覧の各行にその名前で子の行を埋め込む。
 
 本物のCoupaと同じく、`Accept: application/json`が無ければXMLを返す。
 トークンが無い、期限切れ、または失効させたものなら401を返す。
@@ -54,6 +56,7 @@ class _Fault:
 class _Query:
     gt: int | None
     lt_or_eq: int | None
+    id_in: frozenset[int] | None
     descending: bool
     limit: int
     fields: list[Any] | None
@@ -68,6 +71,7 @@ class FakeCoupa:
         self.scenario = scenario
         self.data = generate(scenario)
         self._by_path = {d.spec.api_path: d for d in self.data.values()}
+        self._embedded = _embedded_children(self.data)
         self._clock = clock or SystemClock()
         self._faults = [_Fault(spec) for spec in scenario.faults]
         self._tokens: dict[str, float] = {}
@@ -145,6 +149,9 @@ class FakeCoupa:
             return _error(400, "bad_request", str(e))
 
         page = _select(data, query, ignore_order_by=alteration is FaultKind.IGNORE_ORDER_BY)
+        for key, children in self._embedded.get(resource, []):
+            for record in page:
+                record[key] = [dict(c) for c in children.get(record["id"], [])]
         match alteration:
             case FaultKind.UNSORTED:
                 page.reverse()
@@ -197,6 +204,12 @@ def _parse_query(params: httpx.QueryParams) -> _Query:
     if (gt_or_eq := int_param("id[gt_or_eq]")) is not None:
         gt = gt_or_eq - 1 if gt is None else max(gt, gt_or_eq - 1)
     lt_or_eq = int_param("id[lt_or_eq]")
+    id_in: frozenset[int] | None = None
+    if (raw_in := params.get("id[in]")) is not None:
+        try:
+            id_in = frozenset(int(v) for v in raw_in.split(",") if v.strip())
+        except ValueError:
+            raise _BadRequest(f"id[in]が整数のカンマ区切りではありません: {raw_in}") from None
     if (lt := int_param("id[lt]")) is not None:
         lt_or_eq = lt - 1 if lt_or_eq is None else min(lt_or_eq, lt - 1)
 
@@ -223,6 +236,7 @@ def _parse_query(params: httpx.QueryParams) -> _Query:
     return _Query(
         gt=gt,
         lt_or_eq=lt_or_eq,
+        id_in=id_in,
         descending=direction == "desc",
         limit=limit,
         fields=fields,
@@ -232,6 +246,12 @@ def _parse_query(params: httpx.QueryParams) -> _Query:
 def _select(data: ResourceData, query: _Query, *, ignore_order_by: bool) -> list[Record]:
     lo = 0 if query.gt is None else bisect.bisect_right(data.ids, query.gt)
     hi = len(data.ids) if query.lt_or_eq is None else bisect.bisect_right(data.ids, query.lt_or_eq)
+    if query.id_in is not None:
+        id_in = query.id_in
+        selected = [i for i in range(lo, hi) if data.ids[i] in id_in]
+        if query.descending:
+            selected.reverse()
+        return [dict(data.records[i]) for i in selected[: query.limit]]
     if ignore_order_by:
         # order_byを無視したときは、更新の新しい順に返すことにする
         indices = sorted(range(lo, hi), key=lambda i: data.records[i]["updated-at"], reverse=True)
@@ -241,6 +261,22 @@ def _select(data: ResourceData, query: _Query, *, ignore_order_by: bool) -> list
     else:
         indices = range(lo, hi)[: query.limit]
     return [dict(data.records[i]) for i in indices]
+
+
+def _embedded_children(
+    data: dict[str, ResourceData],
+) -> dict[str, list[tuple[str, dict[int, list[Record]]]]]:
+    """親のリソースごとに、（埋め込む名前、親のid → 子の行）の一覧を作る。"""
+    embedded: dict[str, list[tuple[str, dict[int, list[Record]]]]] = {}
+    for child in data.values():
+        parent = child.spec.parent
+        if parent is None or parent.embedded_as is None:
+            continue
+        by_parent: dict[int, list[Record]] = {}
+        for record in child.records:
+            by_parent.setdefault(record[parent.field], []).append(record)
+        embedded.setdefault(parent.resource, []).append((parent.embedded_as, by_parent))
+    return embedded
 
 
 def _with_out_of_range(page: list[Record], data: ResourceData, query: _Query) -> list[Record]:

@@ -242,3 +242,38 @@ def test_example_scenario_is_fast_to_drain() -> None:
             last = ids[-1]
         assert got == data.ids
     assert time.perf_counter() - started < 5
+
+
+# --- 発注ヘッダに埋め込んだ明細、id[in] ---
+
+
+def test_id_in(fake: FakeCoupa) -> None:
+    ids = fake.data["users"].ids
+    wanted = [ids[7], ids[2], ids[20]]
+    got = list_ids(connect(fake), "/api/users", {"id[in]": ",".join(map(str, wanted))})
+    assert got == sorted(wanted)
+
+
+def test_embedded_children(make_scenario: ScenarioFactory, clock: FakeClock) -> None:
+    lines = {
+        "parent": {
+            "resource": "purchase_orders",
+            "field": "order-header-id",
+            "embedded_as": "order-lines",
+        }
+    }
+    fake = FakeCoupa(make_scenario(purchase_order_lines=lines), clock=clock)
+    fields = json.dumps(["id", {"order-lines": ["id"]}])
+    headers = connect(fake).get("/api/purchase_orders", params={"fields": fields}).json()
+    expected: dict[int, list[int]] = {}
+    for line in fake.data["purchase_order_lines"].records:
+        expected.setdefault(line["order-header-id"], []).append(line["id"])
+    for header in headers:
+        assert header.keys() == {"id", "order-lines"}
+        assert [line["id"] for line in header["order-lines"]] == expected.get(header["id"], [])
+    assert "order-lines" not in fake.data["purchase_orders"].records[0], "元のデータは変えない"
+
+
+def test_no_embedding_without_embedded_as(fake: FakeCoupa) -> None:
+    full = connect(fake).get("/api/purchase_orders", params={"limit": 1}).json()
+    assert "order-lines" not in full[0]

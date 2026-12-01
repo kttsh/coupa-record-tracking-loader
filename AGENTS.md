@@ -21,7 +21,9 @@ CoupaからBigQueryのRecord Tracking Satellite（RTS）へ、idの範囲ごと�
 
 ## 進み具合
 
-フェーズ0〜2（土台、偽のCoupa、取得の部品）まで済んでいる（2026-12-01）。次はフェーズ3（計画と書き込み）。
+フェーズ0〜6（M1: 偽のCoupaとSQLiteで`plan`→`run`→`show`が通る）まで済んでいる（2026-12-02）。
+フェーズ7・9のコード（`BigQuerySink`、`RESOURCES_FROM=bigquery`、`scripts/probe.py`、`verify`）も書いたが、本物のCoupaとBigQueryではまだ動かしていない（BigQueryのクライアントの偽物で試しただけ）。
+残りは、M1のWindowsでの確認（`README.md`の手順）、フェーズ7の実環境での確認と計測、フェーズ8（構想v0.4）、フェーズ10（初期ロードの実施）である。
 フェーズを終えたら、この節と`README.md`のコマンドの表を直す。
 
 ## コマンド
@@ -44,20 +46,35 @@ uv run record-tracking --help
 src/coupa_record_tracking_loader/
   cli.py          コマンドの入口（argparse）
   settings.py     環境変数 → frozenなdataclass。足りない変数はまとめてSettingsErrorにする
-  clock.py        時刻と待ち（Clock、SystemClock、FakeClock）
+  clock.py        時刻と待ち（Clock、SystemClock、FakeClock）、UTCのISO 8601
   source.py       取得元の組み立て。SOURCE=fake / coupa の切り替えはここだけ
   auth.py         トークン（取得後5秒待つ、20時間で取り直す）
   http.py         レート制限、応答の分類（match文）、再試行、401での1回の取り直し
   paginate.py     keyset paginationとページの検査
+  resources.py    対象リソースの設定（resources.json / BigQuery）とAPIのキー（config/api_keys.json）
+  planner.py      最小id・最大idの取得と範囲の分割（plan）
+  plan_file.py    計画ファイル（範囲、試行、状態の移り変わり）
+  rows.py         RTSの行、ロードの記録の行、NDJSON
+  runner.py       runとuploadの本体（取得 → NDJSON → RTS → ロードの記録）
+  sink.py         Sinkのインターフェースとload_once（409のあとget_jobで確かめ、_r1で投入し直す）
+  sqlite_sink.py  SQLiteへの書き込み。スキーマとビューはsql/sqlite_schema.sql
+  bq_writer.py    BigQuerySinkとrecord_tracking_resourcesの読み込み
+  stop.py         Ctrl+C（1回目はフラグ、2回目はKeyboardInterrupt）
+  status.py       statusの集計（範囲の状態と残りの時間）
+  show.py         showと整合の検査（run_checks。障害の試験の判定にも使う）
+  verify.py       件数の確認（sql/verify_counts.sql）
+  probe.py        実環境の計測（scripts/probe.pyから呼ぶ）
+  logging_setup.py  ログ（logs/にJSON Lines、コンソールには進捗と警告）
+  files.py        一時ファイル + os.replace（WindowsのPermissionErrorでやり直す）
   fake/           偽のCoupa（scenario.py、data.py、coupa.py）
 ```
 
 外との境目は2か所だけにする（計画1章）。
 
 - Coupa: `httpx`のtransport。M1では`fake.coupa.FakeCoupa`の`MockTransport`
-- 書き込み先: `Sink`（フェーズ3で作る）。M1では`SqliteSink`、フェーズ7で`BigQuerySink`
+- 書き込み先: `Sink`（`sink.py`）。`SINK=sqlite`なら`SqliteSink`、`SINK=bigquery`なら`BigQuerySink`
 
-取得、検査、再開の処理は、どちらの組み合わせでも同じコードで動くようにする。偽物かどうかで分岐するのは`source.py`と、フェーズ3以降の書き込み先の組み立てだけにする。
+取得、検査、再開の処理は、どちらの組み合わせでも同じコードで動くようにする。偽物かどうかで分岐するのは`source.py`と、書き込み先の組み立て（`sink.open_sink`）だけにする。
 `fake/`は本体のモジュールを使わない（`clock.py`だけは使ってよい）。本体から`fake/`を使ってよいのは`source.py`と`settings.py`（`FAKE_BASE_URL`）だけである。
 
 ## 守ること
@@ -104,6 +121,8 @@ src/coupa_record_tracking_loader/
 ## テスト
 
 - 偽のCoupaと`FakeClock`で試す。共通のfixtureは`tests/conftest.py`にある（`clock`、`make_scenario`、`make_client`）
+- 計画、取得、書き込みを通す試験は`harness`（`conftest.Harness`）を使う。`harness.plan()`で計画を作り、`harness.loader(plan_file, fake)`で`run`する。再起動は、計画ファイルを読み直し、偽のCoupaを作り直すことで再現する（`loader`は既定で読み直す）
+- BigQueryは`tests/fake_bigquery.py`の偽物で試す。本物のクライアントをテストで作らない
 - 実際に待つテストを書かない。待ちは`clock.sleeps`で確かめる
 - 障害は、シナリオの`faults`で起こす。`page`は、そのリソースの一覧で200を返した回数に1を足した数で数える。最大id・最小idの問い合わせ（`limit=1`）も数に入る。`times: null`なら起こし続ける
 - 新しい障害や偽のCoupaの振る舞いを足すときは`fake-coupa`のskill（`.claude/skills/fake-coupa/SKILL.md`）に従う

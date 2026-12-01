@@ -45,7 +45,7 @@ ignore = [
 line-ending = "lf"
 
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "scripts"]
 pythonVersion = "3.14"
 typeCheckingMode = "strict"
 venvPath = "."

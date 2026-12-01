@@ -29,6 +29,8 @@ def test_xxx(make_scenario: ScenarioFactory, clock: FakeClock, make_client: Clie
 - `make_client`のトークンは取得後に5秒待つ。再試行の待ちだけを見たいときは、`clock.sleeps`から5.0を除く
 - 送った要求は`fake.requests`、発行したトークンの数は`fake.tokens_issued`で確かめる
 - 期待するidは`fake.data[resource].ids`から取る。idを手で書かない
+- `run`まで通す試験は、`harness` fixtureを使う（`harness.fake(faults)`で偽のCoupaを作り直す）
+- 発注ヘッダに発注明細を埋め込むには、発注明細の`parent`に`"embedded_as": "order-lines"`を書く。`id[in]`も使える
 
 ## 障害の数え方
 

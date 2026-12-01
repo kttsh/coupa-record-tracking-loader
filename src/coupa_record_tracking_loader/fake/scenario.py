@@ -12,13 +12,17 @@
         },
         "purchase_order_lines": {
           "...": "...",
-          "parent": {"resource": "purchase_orders", "field": "order-header-id"}
+          "parent": {"resource": "purchase_orders", "field": "order-header-id",
+                     "embedded_as": "order-lines"}
         }
       },
       "faults": [
         {"resource": "purchase_orders", "page": 3, "kind": "503", "times": 2}
       ]
     }
+
+`parent.embedded_as`を書くと、親の一覧の各行に、その名前で子の行の配列を埋め込んで返す
+（発注ヘッダの`order-lines`）。`fields=["id", {"order-lines": ["id"]}]`のように絞れる。
 
 障害の`page`は、そのリソースの一覧のGETで200を返した回数に1を足した数で数える。
 最大idや最小idの問い合わせ（`limit=1`）も1ページとして数える。
@@ -81,6 +85,8 @@ class ScenarioError(ValueError):
 class ParentSpec:
     resource: str
     field: str
+    embedded_as: str | None = None
+    """親の一覧に、この名前で子の行を埋め込む。Noneなら埋め込まない。"""
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -185,6 +191,7 @@ def _resource_spec(name: str, raw: dict[str, Any]) -> ResourceSpec:
         parent = ParentSpec(
             resource=_require(p, "resource", str, f"{where}.parent"),
             field=_require(p, "field", str, f"{where}.parent"),
+            embedded_as=_optional_str(p, "embedded_as", f"{where}.parent"),
         )
     return ResourceSpec(
         name=name,
@@ -238,6 +245,13 @@ def _require[T](raw: dict[str, Any], key: str, kind: type[T], where: str) -> T:
     # boolはintの派生なので、intを求めるところでは弾く
     if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
         raise ScenarioError(f"{where}.{key}は{kind.__name__}で書いてください")
+    return value
+
+
+def _optional_str(raw: dict[str, Any], key: str, where: str) -> str | None:
+    value = raw.get(key)
+    if value is not None and not isinstance(value, str):
+        raise ScenarioError(f"{where}.{key}は文字列かnullにしてください")
     return value
 
 

@@ -18,22 +18,73 @@ cp .env.example .env   # 値を入れる。既定は偽のCoupaとSQLite
 ## 使い方
 
 ```sh
+uv run --env-file .env record-tracking plan                                  # 対象の全リソース
 uv run --env-file .env record-tracking plan --resources purchase_orders,invoices
+uv run --env-file .env record-tracking plan --resources invoices --id-from 30001 --id-to 40000  # リフレッシュ
 uv run --env-file .env record-tracking run --plan plans/<計画ID>.json
 uv run --env-file .env record-tracking status --plan plans/<計画ID>.json
-uv run --env-file .env record-tracking show
+uv run --env-file .env record-tracking show                                  # リソースごとの概要
+uv run --env-file .env record-tracking show cycles --status failed
+uv run --env-file .env record-tracking show id --resource invoices --id 30005
+uv run --env-file .env record-tracking show check --plan plans/<計画ID>.json
 ```
 
-| コマンド | 内容 | 状態 |
-| --- | --- | --- |
-| `plan` | 最大idを取得し、idの範囲に分けた計画ファイルを作る | 未実装（フェーズ3） |
-| `run` | 計画ファイルの範囲を順に取得し、書き込む | 未実装（フェーズ4） |
-| `upload` | 取得済みで書き込みが終わっていない範囲を書き込む | 未実装（フェーズ3） |
-| `status` | 計画ファイルの進み具合と残りの時間を出す | 未実装（フェーズ4） |
-| `show` | 書き込んだ結果を表で出す | 未実装（フェーズ5） |
-| `verify` | RTSとBronzeのidの数を比べる | 未実装（フェーズ9） |
+| コマンド | 内容 |
+| --- | --- |
+| `plan` | 最小idと最大idを取得し、idの範囲に分けた計画ファイル（`plans/<計画ID>.json`）を作る |
+| `run` | 計画ファイルの範囲を順に取得し、RTS、ロードの記録の順に書き込む。もう一度実行すると続きから進める |
+| `upload` | 取得済みで書き込みが終わっていない範囲（NDJSONが`data/`に残っているもの）を書き込む |
+| `status` | 計画ファイルの範囲を状態別に数え、残りの時間の目安を出す |
+| `show` | SQLiteに書き込んだ結果を表で出す（`cycles`、`id`、`check`） |
+| `verify` | RTSとBronzeのidの数を比べる（BigQuery。dry runの読み取り量を確かめてから実行する。`--yes`で確認を省く） |
 
-止めるときはCtrl+Cを押す。ページの区切りで止まり、次の`run`で続きから取得する。
+止めるときはCtrl+Cを押す。ページの区切りで止まり、それまでの行と`status = stopped`のロードの記録を書き込む。
+次の`run`で`last_id + 1`から続ける。すぐに止めるにはもう一度Ctrl+Cを押す。この場合と、`taskkill /F`やPCの再起動で止まった場合は、取得中だった範囲を次の`run`で最初から取得し直す。
+
+続けて3つの範囲が失敗すると`run`は止まる（`MAX_CONSECUTIVE_FAILURES`で変えられる）。ログで理由を確かめてから、もう一度`run`を実行する。
+
+### 作られるもの
+
+| 場所 | 中身 |
+| --- | --- |
+| `plans/<計画ID>.json` | 計画ファイル。範囲ごとの試行と状態。手で書き換えない |
+| `data/<load_cycle_id>.ndjson` | RTSの行。書き込んだあとも残す |
+| `data/<load_cycle_id>.cycle.ndjson` | ロードの記録の1行 |
+| `data/local.sqlite3` | `SINK=sqlite`の書き込み先。DB Browser for SQLiteなどで開ける（ビュー`v_resource_summary`、`v_cycles`、`v_check`） |
+| `logs/<開始日時>_<コマンド>.log` | JSON Linesのログ。ページごとの件数、時間、再試行の回数 |
+
+### 設定
+
+`.env.example`に一覧がある。主なものは次のとおり。
+
+| 変数 | 内容 |
+| --- | --- |
+| `SOURCE` | `fake`（既定）か`coupa` |
+| `SINK` | `sqlite`（既定）か`bigquery` |
+| `RESOURCES_FROM` | `file`（既定、`examples/resources.json`）か`bigquery`（`record_tracking_resources`） |
+| `MAX_CONSECUTIVE_FAILURES` | 続けて失敗したら`run`を止める範囲の数（既定は3） |
+
+CoupaのAPIのキーの名前（`updated-at`、発注明細の`order-header-id`）は`config/api_keys.json`に書く。
+`record_tracking_resources`にはこれを書く列が無いので、`RESOURCES_FROM=bigquery`でもこのファイルを重ねて使う。
+
+### 実環境の計測（フェーズ7）
+
+```sh
+uv run --env-file .env python scripts/probe.py --pages 20
+```
+
+14リソースについて、keyset paginationが通るか、`fields`の効き（バイト数）、`updated-at`の形、1ページの時間（中央値と95パーセンタイル）、発注ヘッダに埋め込んだ発注明細の欠けを測り、`docs/probe-results.md`に書く。
+応答の中身（名前、金額など）は書かない。`SOURCE=fake`でも動くので、先に手元で試せる。
+
+## Windowsでの確認（M1）
+
+担当者のWindows PCで、次を1回ずつ行う。どれも最後に`show check`が「すべてOK」になればよい。
+
+1. `uv sync`のあと、`uv run pytest`がすべて通ることを確かめる
+2. `.env`を作らずに（既定の`SOURCE=fake`、`SINK=sqlite`で）`plan`、`run --plan ...`、`show`、`show check --plan ...`を実行する
+3. Ctrl+Cの確認: `SOURCE=fake`のまま`RATE_LIMIT_RPS=2`を付けて（PowerShellなら`$env:RATE_LIMIT_RPS = "2"`）新しい`plan`と`run`を始め、範囲の取得中にCtrl+Cを1回押す。「止めます」と出て`stopped`で終わることを確かめ、もう一度`run`して最後まで通す
+4. `taskkill /F`の確認: 同じく`RATE_LIMIT_RPS=2`で`run`を始め、別のコンソールで`taskkill /F /IM python.exe`（ほかのPythonを止めないよう、`tasklist`でPIDを確かめて`/PID`で指定してもよい）を実行する。もう一度`run`すると「前の取得が途中で止まっていました」と出て、同じ範囲を最初から取得し直すことを確かめる
+5. 3と4のあとに`show check --plan ...`が「すべてOK」になることを確かめる
 
 ## 開発
 
@@ -58,12 +109,35 @@ src/coupa_record_tracking_loader/
   auth.py         # トークンの取得と更新
   http.py         # レート制限、応答の分類、再試行
   paginate.py     # keyset paginationとページの検査
+  resources.py    # 対象リソースの設定
+  planner.py      # 範囲の分割（plan）
+  plan_file.py    # 計画ファイル
+  rows.py         # RTSの行、ロードの記録の行、NDJSON
+  runner.py       # runとuploadの本体
+  sink.py         # 書き込み先のインターフェース（SINK=sqlite / bigquery）
+  sqlite_sink.py  # SQLiteへの書き込み
+  bq_writer.py    # BigQueryへの書き込み
+  stop.py         # Ctrl+C
+  status.py       # status
+  show.py         # showと整合の検査
+  verify.py       # 件数の確認
+  probe.py        # 実環境の計測
+  logging_setup.py
+  files.py        # 一時ファイルからの置き換え
   fake/
     scenario.py   # 偽のCoupaのシナリオ（データと障害の定義）
     data.py       # データの生成
     coupa.py      # 偽のCoupa（MockTransportのhandler）
+sql/
+  sqlite_schema.sql  # SQLiteのテーブルとビュー
+  verify_counts.sql  # verifyのクエリ
+config/
+  api_keys.json   # CoupaのAPIのキーの名前
 examples/
+  resources.json  # record_tracking_resourcesの写し
   fake_scenario.json
+scripts/
+  probe.py        # 実環境の計測
 docs/
   concept.md      # 構想
   plan.md         # 開発計画

@@ -1,0 +1,6 @@
+{
+  "default": {"updated_at_key": "updated-at"},
+  "resources": {
+    "purchase_order_lines": {"parent_id_key": "order-header-id"}
+  }
+}

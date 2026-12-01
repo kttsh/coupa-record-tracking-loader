@@ -15,7 +15,7 @@ import httpx
 from coupa_record_tracking_loader.auth import WARMUP_SECONDS, TokenProvider
 from coupa_record_tracking_loader.clock import Clock, SystemClock
 from coupa_record_tracking_loader.fake.coupa import FakeCoupa
-from coupa_record_tracking_loader.fake.scenario import load_scenario
+from coupa_record_tracking_loader.fake.scenario import ScenarioError, load_scenario
 from coupa_record_tracking_loader.http import (
     CoupaClient,
     HttpSender,
@@ -28,6 +28,10 @@ from coupa_record_tracking_loader.settings import Settings, Source
 FAKE_CREDENTIAL = "fake"
 
 
+class SourceError(Exception):
+    """取得元を組み立てられない（偽のCoupaのシナリオが読めないなど）。"""
+
+
 def open_coupa(
     settings: Settings,
     *,
@@ -38,7 +42,11 @@ def open_coupa(
     clock = clock or SystemClock()
     fake = settings.source is Source.FAKE
     if fake and transport is None:
-        transport = FakeCoupa(load_scenario(settings.fake_scenario), clock=clock).transport()
+        try:
+            scenario = load_scenario(settings.fake_scenario)
+        except ScenarioError as e:
+            raise SourceError(str(e)) from e
+        transport = FakeCoupa(scenario, clock=clock).transport()
 
     sender = HttpSender(
         client=build_http_client(

@@ -3,7 +3,7 @@
   "resources": {
     "purchase_orders":        {"api_path": "/api/purchase_orders",        "count": 3000, "id_start": 120001, "gap_ratio": 0.05, "seed": 101, "status_field": "status"},
     "purchase_order_lines":   {"api_path": "/api/purchase_order_lines",   "count": 6000, "id_start": 450001, "gap_ratio": 0.92, "seed": 102, "status_field": "status",
-                               "parent": {"resource": "purchase_orders", "field": "order-header-id"}},
+                               "parent": {"resource": "purchase_orders", "field": "order-header-id", "embedded_as": "order-lines"}},
     "invoices":               {"api_path": "/api/invoices",               "count": 2500, "id_start": 30001,  "gap_ratio": 0.10, "seed": 103, "status_field": "status"},
     "requisitions":           {"api_path": "/api/requisitions",           "count": 2000, "id_start": 80001,  "gap_ratio": 0.20, "seed": 104, "status_field": "status"},
     "receiving_transactions": {"api_path": "/api/receiving_transactions", "count": 2000, "id_start": 5001,   "gap_ratio": 0.05, "seed": 105, "status_field": "status",

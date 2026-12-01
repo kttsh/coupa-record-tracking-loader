@@ -15,6 +15,8 @@ from coupa_record_tracking_loader.fake.coupa import FAKE_BASE_URL
 DEFAULT_FAKE_SCENARIO = Path("examples/fake_scenario.json")
 DEFAULT_SQLITE_PATH = Path("data/local.sqlite3")
 DEFAULT_RESOURCES_FILE = Path("examples/resources.json")
+DEFAULT_API_KEYS_FILE = Path("config/api_keys.json")
+DEFAULT_MAX_CONSECUTIVE_FAILURES = 3
 DEFAULT_RATE_LIMIT_RPS = 5.0
 DEFAULT_MAX_RETRIES = 8
 DEFAULT_HTTP_TIMEOUT_SECONDS = 60.0
@@ -53,6 +55,7 @@ class Settings:
     sqlite_path: Path
     resources_from: ResourcesFrom
     resources_file: Path
+    api_keys_file: Path
 
     coupa_host: str | None
     coupa_client_id: str | None = field(repr=False)
@@ -70,6 +73,8 @@ class Settings:
     """秒間の上限。Noneなら制限しない（SOURCE=fakeの既定）。"""
     max_retries: int
     http_timeout_seconds: float
+    max_consecutive_failures: int
+    """続けてこの数の範囲が失敗したら`run`を止める。"""
 
     @property
     def coupa_base_url(self) -> str:
@@ -188,6 +193,14 @@ class _Reader:
             "0より大きい数",
         )
 
+        max_consecutive_failures = self.number(
+            "MAX_CONSECUTIVE_FAILURES",
+            int,
+            DEFAULT_MAX_CONSECUTIVE_FAILURES,
+            lambda v: v >= 1,
+            "1以上の整数",
+        )
+
         if self.problems:
             raise SettingsError(self.problems)
         return Settings(
@@ -197,6 +210,7 @@ class _Reader:
             sqlite_path=Path(self.get("SQLITE_PATH") or DEFAULT_SQLITE_PATH),
             resources_from=resources_from,
             resources_file=DEFAULT_RESOURCES_FILE,
+            api_keys_file=DEFAULT_API_KEYS_FILE,
             coupa_host=coupa_host,
             coupa_client_id=client_id,
             coupa_client_secret=client_secret,
@@ -210,4 +224,5 @@ class _Reader:
             rate_limit_rps=rate_limit_rps,
             max_retries=max_retries,
             http_timeout_seconds=timeout,
+            max_consecutive_failures=max_consecutive_failures,
         )
