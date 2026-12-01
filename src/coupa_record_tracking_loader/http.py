@@ -227,7 +227,7 @@ class CoupaClient:
 
     def __init__(self, sender: HttpSender, tokens: TokenSource) -> None:
         self.sender = sender
-        self._tokens = tokens
+        self.tokens = tokens
 
     @property
     def stats(self) -> CallStats:
@@ -239,7 +239,7 @@ class CoupaClient:
         refreshed = False
         while True:
             exchange = self.sender.send(
-                "GET", path, params=params, headers={"Authorization": f"Bearer {self._tokens.token()}"}
+                "GET", path, params=params, headers={"Authorization": f"Bearer {self.tokens.token()}"}
             )
             attempts += exchange.attempts
             resp = exchange.response
@@ -252,7 +252,7 @@ class CoupaClient:
                     )
                 case Action.REFRESH_TOKEN if not refreshed:
                     log.warning("GET %s: 401。トークンを取り直して再試行します", path)
-                    self._tokens.invalidate()
+                    self.tokens.invalidate()
                     refreshed = True
                 case _:
                     raise RequestFailed(
