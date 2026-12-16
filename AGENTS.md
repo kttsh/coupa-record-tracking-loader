@@ -15,7 +15,8 @@ CoupaからBigQueryのRecord Tracking Satellite（RTS）へ、idの範囲ごと�
 | `docs/plan.md` | 開発計画。冒頭に開発の状態と、これからやること（タスクT0〜T9とプロンプト）。実環境で確かめる仮定（4章）、構想への指摘（8章）、終わったフェーズの仕様（9章の開発ログ） | 作業を始める前に必ず |
 | `docs/concept.md` | 構想。処理の流れ、Coupa APIの制約、二重書き込みの防止、技術の選定 | 設計の理由を知りたいとき |
 | `docs/grand-design.md` | 設計書（構想と計画が「設計書」と呼ぶもの）。RTSと照合の全体の設計 | テーブルの意味を知りたいとき |
-| `docs/record-tracking-ddl.sql` | 設計書付録のDDLと`record_tracking_resources`の初期値 | テーブルの列やリソースの設定を扱うとき |
+| `docs/record-tracking-ddl.sql` | 設計書付録のDDL（列の定義は参考。正本はprocurement-managementのTerraform）と`record_tracking_resources`の初期値 | テーブルの列やリソースの設定を扱うとき |
+| `docs/bigquery-tables.md` | BigQueryのテーブルの仕様（Terraformで作るとき）と、LLMにTerraformを書かせるプロンプト | テーブルを作る、変えるとき |
 
 構想と計画が食い違うときは、計画（新しい決定）を優先する。計画8章に、構想v0.4で直す点がまとめてある。
 

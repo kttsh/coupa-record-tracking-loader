@@ -5,6 +5,12 @@
 -- ingested_files_logと同じデータセット）。設計書14章の未決1で決定済み。
 -- 実行前にdry runで確認すること。
 --
+-- 【参考】テーブル、関数、ビューはprocurement-managementのTerraformで作る。
+-- 列の定義の正本は、そのTerraformのスキーマのファイル（schemas/*.json）である
+-- （docs/bigquery-tables.md 1章、2026-12-16決定）。Terraformができるまでは、
+-- このファイルが唯一の定義である。8節の初期値はTerraformで扱わないので、
+-- テーブルを作ったあとに、このファイルのINSERTを人が1回だけ流す。
+--
 -- 構成
 --   1. record_tracking_resources              対象リソースとロードの設定（手で管理）
 --   2. record_tracking_load_cycles            ロードの記録（追記のみ）
