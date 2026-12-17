@@ -23,7 +23,7 @@ CoupaからBigQueryのRecord Tracking Satellite（RTS）へ、idの範囲ごと�
 
 ## 進み具合
 
-フェーズ0〜6（M1: 偽のCoupaとSQLiteで`plan`→`run`→`show`が通る）まで済んでいる（2026-12-02）。
+フェーズ0〜6（M1: 偽のCoupaとSQLiteで`plan`→`run`→`show`が通る）まで、macOSで済んでいる（2026-12-02）。
 フェーズ7・9のコード（`BigQuerySink`、`RESOURCES_FROM=bigquery`、`scripts/probe.py`、`verify`）も書いたが、本物のCoupaとBigQueryではまだ動かしていない（BigQueryのクライアントの偽物で試しただけ）。
 残りは、M1のWindowsでの確認、フェーズ7の実環境での確認と計測、フェーズ8（構想v0.4）、フェーズ9の実環境での実行、フェーズ10（初期ロードの実施）である。
 2026-12-17に、BigQueryのTerraform（`terraform/`、データセット`bronze_tracking`）と、SQLiteからBigQueryへの書き出し（`export --target dev|prd`）を足した。どちらも本物のGCPではまだ動かしていない。
@@ -52,6 +52,7 @@ src/coupa_record_tracking_loader/
   cli.py          コマンドの入口（argparse）
   settings.py     環境変数 → frozenなdataclass。足りない変数はまとめてSettingsErrorにする
   clock.py        時刻と待ち（Clock、SystemClock、FakeClock）、UTCのISO 8601
+  code_version.py ロードの記録のcode_version（gitの短いSHA。未コミットの変更があれば-dirty）
   source.py       取得元の組み立て。SOURCE=fake / coupa の切り替えはここだけ
   auth.py         トークン（取得後5秒待つ、20時間で取り直す）
   http.py         レート制限、応答の分類（match文）、再試行、401での1回の取り直し
@@ -67,6 +68,7 @@ src/coupa_record_tracking_loader/
   bq_export.py    SQLiteからBigQuery（dev / prd）への書き出し（export）。SQLiteは読み取り専用で開く
   stop.py         Ctrl+C（1回目はフラグ、2回目はKeyboardInterrupt）
   status.py       statusの集計（範囲の状態と残りの時間）
+  table.py        ターミナルに出す表の整形（全角は幅2）
   show.py         showと整合の検査（run_checks。障害の試験の判定にも使う）
   verify.py       件数の確認（sql/verify_counts.sql）
   tf_guard.py     Terraformのplanの検査と適用（scripts/terraform_guard.pyから呼ぶ）
@@ -105,6 +107,11 @@ BigQueryで作る、変える、書き込むのは`bronze_tracking`だけであ�
 - planの検査: 適用は`scripts/terraform_guard.py apply <env>`で行う。`bronze_tracking`の外への変更、データを持つものの削除と作り直しがあれば止める（`tf_guard.py`）
 - ローダー: `BigQuerySink`は`bronze_tracking`以外では作れない。`SINK=bigquery`の`BQ_DATASET`と、`export`の`BQ_*_DATASET`も、`bronze_tracking`以外は設定の誤りにする（`settings.WRITABLE_DATASET`）
 - エージェント: `bq`の変更系のコマンド（`bq query`を含む）、`terraform apply`、`destroy`、`state`などは`.claude/settings.json`で禁止している。BigQueryへの書き込みは`record-tracking`のコマンドだけで行う
+  - 例外として、Devinは`docs/plan.md`のタスク（T5、T6、T8、T9）の中でだけ、`bq query`で読み取りのクエリを実行してよい。`.claude/settings.json`はDevinに効かないので、次を自分で守る
+    - `SELECT`だけを実行する。DML（`INSERT`、`UPDATE`、`DELETE`、`MERGE`）、DDL（`CREATE`、`ALTER`、`DROP`、`TRUNCATE`）、スクリプト、`--destination_table`、`--replace`、`--append_table`を使わない
+    - 先に`--dry_run`で読み取り量を出す。タスクに読み取り量の決まり（人の承認、1 GiBなど）があれば、それに従う
+    - 結果を報告に書くときは、件数、id、キーの名前、型、時間、バイト数に限る（計画の「共通の指示」、この文書の「秘密情報」）
+  - Claude Codeでは、`bq query`は引き続き禁止である。読み取りのクエリが要るときは、SQLを示して人に実行してもらう
 
 ### 外に出ない
 

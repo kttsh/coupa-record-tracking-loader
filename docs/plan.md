@@ -1,19 +1,19 @@
 # Coupa Record Tracking Satelliteローダー 開発計画
 
-- 版: v0.5（2026-12-17）
+- 版: v0.6（2026-12-17）
 - 前提資料: 「Coupa Record Tracking Satelliteローダー 構想 v0.3」（`docs/concept.md`、以下、構想）、「CoupaのRecord Tracking Satelliteと照合の設計 v0.2」（以下、設計書）
 - 想定読者: ローダーを実装し、動かす担当者と、作業を任せるコーディングエージェント（Devin CLIなど）
 
 この計画は、開発の状態、これからやること（エージェントへの指示つき）、計画の本体（1〜8章）、開発ログ（9章）の順に並ぶ。
 終わった作業の中身は9章にある。
 
-## 開発の状態（2026-12-02）
+## 開発の状態（2026-12-17）
 
 M1（偽のCoupaとSQLiteで`plan`→`run`→`show`が通る）まで、macOSで作り終えた。
 フェーズ7・9のコード（`BigQuerySink`、`RESOURCES_FROM=bigquery`、`scripts/probe.py`、`verify`）も書いたが、本物のCoupaとBigQueryにはまだ接続していない。
 テストは246件あり、すべて通る（約1.5秒。ネットワークに出ない）。ruff、pyright（strict）もエラーは0件である。
 
-2026-12-17に方針を2つ変え、コードを足した（テストは266件）。どちらも本物のGCPではまだ動かしていない。
+2026-12-17に方針を2つ変え、コードを足した（テストは292件）。どちらも本物のGCPではまだ動かしていない。
 
 - BigQueryのTerraformをこのリポジトリ（`terraform/`）に置く。置き場所は専用のデータセット`bronze_tracking`で、開発は`mhi-gcp-general-lake-jp-dev`、本番は`mhi-gcp-general-lake-jp-prd`である。データセットもTerraformで作る（`docs/bigquery-tables.md` v0.3）
 - 取り込みはSQLiteに書き（別の環境ですでに動いている）、`export --target dev|prd`でBigQueryに書き出す。取り込みの処理（`run`、`SqliteSink`、SQLiteのスキーマ）は変えていない。`SINK=bigquery`で`run`から直に書く経路も残してある
@@ -199,7 +199,7 @@ T5: BigQueryの検証用のデータセットに、本物のCoupaから取った
 2. run で書き込む。失敗したら原因を分ける。
    - 認証、権限（403）: サービスアカウントに足りない権限を人に伝える
    - CERTIFICATE_VERIFY_FAILED、プロキシ: T2と同じ扱い。google-cloud-bigquery はhttpxではなくrequestsを使うので、T2の対処がそのまま効くとは限らない
-   - load job のエラー: スキーマの不一致なら、rows.py の行とDDLの列を比べる
+   - load job のエラー: スキーマの不一致なら、rows.py の行と terraform/schemas/*.json の列（列の定義の正本）を比べる
 3. 書き込んだ結果を、bq コマンドかコンソールで確かめる。RTSの行数が data/<load_cycle_id>.ndjson の行数と一致し、ロードの記録が1行入っていること。
 4. 二重書き込みの防止を本物で確かめる。
    - 同じ計画で upload を2回実行し、行が増えないこと
@@ -220,7 +220,7 @@ envファイルは`.env.coupa-bq-verify`を使う。
 ```text
 T6: BigQueryに書いた結果を、show check と同じ内容で検査できるようにし、障害の試験を BigQuery で行う。envファイルは .env.coupa-bq-verify。
 
-1. sql/bq_check.sql を書く。sql/sqlite_schema.sql の v_check と同じ5つの検査（docs/plan.md 9.6節の1〜5）を、BigQueryのSQLで行う。@source_instance_id で絞り、ロードの記録の時刻（または load_cycle_id の一覧）で範囲を絞れるようにする。読み取り量を減らすため、パーティションとクラスタの列（docs/record-tracking-ddl.sql）で絞る。
+1. sql/bq_check.sql を書く。sql/sqlite_schema.sql の v_check と同じ5つの検査（docs/plan.md 9.6節の1〜5）を、BigQueryのSQLで行う。@source_instance_id で絞り、ロードの記録の時刻（または load_cycle_id の一覧）で範囲を絞れるようにする。読み取り量を減らすため、パーティションとクラスタの列（terraform/main.tf、docs/bigquery-tables.md 4章）で絞る。
 2. 先にdry runで読み取り量を出し、人に示してから実行する。T5で書いた結果に対して「すべてOK」になることを確かめる。
 3. この検査をコマンド（例: SINK=bigquery のときの show check）に組み込むかを人に聞く。組み込むなら、show.py の結果の形を共通にし、tests/fake_bigquery.py で試験を書く。組み込まないなら、README.md に実行の手順を書く。
 4. 障害の試験を BigQuery で行う。どれも最後に1の検査が「すべてOK」になることを確かめる。
@@ -246,7 +246,7 @@ T7: フェーズ8の判断の材料をそろえ、構想v0.4の下書きを作�
    - keyset paginationが通らないリソース
    - 全体の実行時間: リソースごとに「件数 ÷ 50 × 1ページの時間」で見積もり、合計を逐次の場合で出す。並列にした場合（2、3並列）の見積もりも、テナントの上限（毎秒25）の範囲で並べる
 2. 1の表を docs/decisions-phase8.md に書き、人に判断を求める。発注明細をヘッダに含める場合は設計書9章の手順2が変わるので、設計書の担当との合意が要ることを書き添える。
-3. 人の判断が出たら、docs/concept.md をv0.4に改訂する。8章の指摘1〜9と、2の判断を反映する。冒頭の版と日付を上げ、改訂履歴に1行足す。
+3. 人の判断が出たら、docs/concept.md をv0.4に改訂する。8章の指摘1〜10と、2の判断を反映する。冒頭の版と日付を上げ、改訂履歴に1行足す。
 4. 判断によってコードを直す必要があれば、直す内容を一覧にして人に確かめてから直す。
 
 完了の条件:
@@ -261,7 +261,7 @@ envファイルは`.env.coupa-bq-verify`を使う。
 ```text
 T8: verify を実環境で動かす。envファイルは .env.coupa-bq-verify。
 
-1. verify の仮定を確かめる。verify.py は Bronze のテーブルを BQ_PROJECT.BQ_DATASET.<bronze_table> として読み、id と source_instance_id の列を使う。
+1. verify の仮定を確かめる。verify.py は Bronze のテーブルを BQ_PROJECT.BQ_BRONZE_DATASET.<bronze_table>（BQ_BRONZE_DATASET を省略すると BQ_DATASET）として読み、id と source_instance_id の列を使う。
    - Bronze のテーブルが実際にどのプロジェクトとデータセットにあるかを人に聞き、INFORMATION_SCHEMA か bq show --schema で列を確かめる（中身の行は読まない）
    - 置き場所が違う、列の名前が違う場合は、設定の変数を足すなどの直し方を人に示し、確かめてから直す
 2. T5、T6で書いたリソースに絞って実行する。先にdry runの読み取り量が出るので、人に示し、承認を得てから実行する。
@@ -374,6 +374,8 @@ src/coupa_record_tracking_loader/
   sink.py                 # Sinkのインターフェースと、job IDで1回だけ書き込むload_once
   sqlite_sink.py          # SQLiteへの書き込み
   bq_writer.py            # BigQuerySinkと、record_tracking_resourcesの読み込み（フェーズ7）
+  bq_export.py            # SQLiteからBigQuery（dev / prd）への書き出し（export）
+  tf_guard.py             # Terraformのplanの検査と適用（scripts/terraform_guard.pyから呼ぶ）
   resources.py            # 対象リソースの設定（ファイル、BigQuery）とAPIのキーの名前
   rows.py                 # RTSの行、ロードの記録の行、NDJSON
   runner.py               # runとuploadの本体（構想のbq_writer.pyのうち書き込みの順序の部分）
@@ -395,6 +397,8 @@ examples/
   fake_scenario.json      # 偽のCoupaのシナリオ
 scripts/
   probe.py                # 実環境の計測（フェーズ7）
+  terraform_guard.py      # planを検査してからTerraformを適用する
+terraform/                # BigQueryのデータセットbronze_trackingとテーブル。列の定義の正本はschemas/*.json
 ```
 
 ## 4. 実環境で確かめる仮定
@@ -445,7 +449,7 @@ SQLiteは、M1のあとも`SINK=sqlite`で使える状態に残す。本番の�
 - `sql/verify_counts.sql`を書く。リソースごとに、RTSのidの数とBronzeのidの数を比べる
 - `verify`は、先にdry runで読み取り量を表示し、確認してから実行する。`--yes`で確認を省き、`--resources`で対象を絞る
 - 結果は、リソースごとにRTSのidの数、Bronzeのidの数、両方にあるidの数、片方にだけあるidの数を出す。Bronzeにだけあるidは、一覧に出ないレコードか削除の候補である（設計書14章の未決6）
-- Bronzeのテーブルは、RTSと同じプロジェクトとデータセットにあり、`id`と`source_instance_id`の列を持つと仮定している。T8で確かめる
+- Bronzeのテーブルは、RTSと同じプロジェクトの`BQ_BRONZE_DATASET`（省略するとRTSと同じデータセット）にあり、`id`と`source_instance_id`の列を持つと仮定している。T8で確かめる
 
 ### 5.4 フェーズ10: 初期ロードの実施
 
@@ -471,7 +475,7 @@ SQLiteは、M1のあとも`SINK=sqlite`で使える状態に残す。本番の�
 | OAuthクライアント（client credentials、14リソースの読み取りのスコープ） | Coupaの呼び出し | Coupaの管理者 | 7 |
 | サービスアカウントのキーと権限（`BQ_JOB_PROJECT`での`bigquery.jobUser`、書き込み先のテーブルへの追記、`record_tracking_resources`とBronzeのテーブルの読み取り） | BigQuery | GCPの管理者 | 7、9 |
 | 検証用のデータセット（`mhi-gcp-general-lake-jp-dev.bronze_tracking`） | フェーズ7の試験 | このリポジトリの`terraform/`で作る | 7 |
-| 本番のテーブルと`record_tracking_resources`の中身 | 本番のロード | procurement-management | 7、10 |
+| 本番のデータセットとテーブル、`record_tracking_resources`の中身 | 本番のロード | このリポジトリの`terraform/`で作り、中身は`docs/record-tracking-ddl.sql`の8節を人が流す（`terraform/README.md`） | 10 |
 | リソースとBronzeのテーブルの対応 | `verify` | Bronzeの担当 | 9 |
 | 利用量の合意（設計書14章の未決7） | 本番のロード | Coupaの管理者、DataSpiderの担当 | 10 |
 | Devin CLIを使える環境 | フェーズ7以降の作業 | 担当者 | 7 |
@@ -504,6 +508,7 @@ M1に要るのは設計書付録のDDLだけである。フェーズ7以降に�
 7. 続けて失敗したときの打ち切り。構想5.5では範囲ごとに失敗を書いて次へ進むので、ネットワークが切れたままだと全範囲が`failed`になる
 8. 失敗の理由を書く場所。構想5.5の「理由を書く」に当たる列が、`record_tracking_load_cycles`のDDLにあるかを確かめる。無ければログにだけ書く
 9. SQLiteと`show`の追加。構想7.2では、途中経過をSQLiteに持つ案を採らなかった。今回のSQLiteは途中経過ではなく書き込み先の1つで、どこから続けるかは引き続き計画ファイルで決める。構想の7.1、7.2、8章、9章に、`Sink`、`SqliteSink`、`show`、`SOURCE`、`SINK`を足す
+10. データセットとテーブルを作る担当と置き場所（構想2章）。構想ではprocurement-managementが設計書付録のDDLで作るとしているが、このリポジトリの`terraform/`で作り、置き場所を専用のデータセット`bronze_tracking`にした（v0.5）。SQLiteに取り込んでから`export`でBigQueryに書き出す経路も足した。構想の2章、7章、8章に反映する。設計書10章の分担表も、設計書の担当と合わせて直す
 
 ## 9. 開発ログ
 
@@ -518,6 +523,7 @@ M1に要るのは設計書付録のDDLだけである。フェーズ7以降に�
 | 2026-12-02 | フェーズ3〜6（M1） | 計画、書き込み、取得の本体、結果の閲覧、障害の試験。テスト246件。macOSで手で`plan`→`run`→`status`→`show`→`show check`を通した（偽のCoupaの14リソース、16範囲、27,472行）。本物のSIGINTと`kill -9`のあとに再開し、`show check`がすべてOKになることを確かめた |
 | 2026-12-02 | フェーズ7・9のコード | `BigQuerySink`、`RESOURCES_FROM=bigquery`、`scripts/probe.py`、`verify`。BigQueryはクライアントの偽物（`tests/fake_bigquery.py`）で試した |
 | 2026-12-02 | 計画v0.4 | 実環境での作業をDevin CLIに任せるため、開発の状態とタスク（T0〜T9）を冒頭に置いた |
+| 2026-12-17 | Terraformと`export`（計画v0.5） | `terraform/`（`bronze_tracking`、開発と本番）、`scripts/terraform_guard.py`、`export --target dev\|prd`、`verify`の`BQ_BRONZE_DATASET`。テスト292件。本物のGCPではまだ動かしていない |
 
 ### 9.1 フェーズ0: 土台
 
@@ -771,6 +777,7 @@ class Sink(Protocol):
 
 ## 改訂履歴
 
+- v0.6（2026-12-17）: 文書どうしの食い違いを直した。開発の状態の日付とテストの件数、T5・T6の列の定義とパーティションの参照先（`terraform/`）、T8と5.3節の`BQ_BRONZE_DATASET`、3.2節の構成（`bq_export.py`、`tf_guard.py`、`terraform/`）、6章のテーブルを作る担当を直した。8章に指摘10（データセットとテーブルを作る担当と置き場所）、9.0節にv0.5の作業を足した
 - v0.5（2026-12-17）: BigQueryのTerraformをこのリポジトリ（`terraform/`）に置き、置き場所を専用のデータセット`bronze_tracking`（開発`mhi-gcp-general-lake-jp-dev`、本番`mhi-gcp-general-lake-jp-prd`）に変えた。SQLiteからBigQueryへの書き出し（`export --target dev|prd`）と、`verify`の`BQ_BRONZE_DATASET`を足した。開発の状態とT0を直した
 - v0.4（2026-12-02）: 実環境での作業をDevin CLIに任せるため、冒頭に開発の状態と、これからやること（T0〜T9のタスクとプロンプト）を置いた。終わったフェーズ0〜6の計画を9章の開発ログに移し、章の番号を詰めた（仮定は5章から4章、構想への指摘は9章から8章、フェーズ0〜6は4章から9章）。2章と5.1節に状態の列、4章に結果の列を足した。章の番号の誤り（11章、12章の指摘）を直した
 - v0.3（2026-12-02）: フェーズ3〜6（M1）と、フェーズ7・9のコードを作った結果を反映した。APIのキーの名前を`config/api_keys.json`に置いた。最大id・最小idの確かめの問い合わせ、ロードの記録のNDJSON、`show check`の検査の番号と覆いの定義、連続の失敗に書き込みの失敗を含めること、`MAX_CONSECUTIVE_FAILURES`、`verify`の引数、5章の仮定（`id[lt]`、`id[in]`、`order-lines`）を足した

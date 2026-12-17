@@ -344,6 +344,6 @@ v0.2までの10章（procurement-managementでLLMにTerraformを書かせるプ�
 | 版 | 日付 | 内容 |
 | --- | --- | --- |
 | v0.1 | 2026-12-16 | 初版。`docs/record-tracking-ddl.sql` v0.2から作成 |
-| v0.4 | 2026-12-17 | `bronze_tracking`以外のデータセットに触れないガードレールを足した（3.2節、8章） |
-| v0.3 | 2026-12-17 | Terraformをこのリポジトリ（`terraform/`）に置くことにした。状態もGCSに置かず、このリポジトリに置く。開発でも照合の4つを作る。置き場所を専用のデータセット`bronze_tracking`（開発`mhi-gcp-general-lake-jp-dev`、本番`mhi-gcp-general-lake-jp-prd`）に変え、データセットもTerraformで作ることにした。1章、2章、3.1節、3.2節、7〜9章を直し、10章をTerraformの構成に替えた |
 | v0.2 | 2026-12-16 | プロンプトに、渡していない資料を探さないことを足した。1章の5つを決めた（procurement-managementに置く、7つすべて、Terraformを正本にする、既存のテーブルは無い、IAMは含めない）。プロンプトに反映した |
+| v0.3 | 2026-12-17 | Terraformをこのリポジトリ（`terraform/`）に置くことにした。状態もGCSに置かず、このリポジトリに置く。開発でも照合の4つを作る。置き場所を専用のデータセット`bronze_tracking`（開発`mhi-gcp-general-lake-jp-dev`、本番`mhi-gcp-general-lake-jp-prd`）に変え、データセットもTerraformで作ることにした。1章、2章、3.1節、3.2節、7〜9章を直し、10章をTerraformの構成に替えた |
+| v0.4 | 2026-12-17 | `bronze_tracking`以外のデータセットに触れないガードレールを足した（3.2節、8章） |

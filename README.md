@@ -129,6 +129,7 @@ src/coupa_record_tracking_loader/
   cli.py          # コマンドの入口
   settings.py     # 環境変数を読む
   clock.py        # 時刻と待ち（テストで差し替える）
+  code_version.py # ロードの記録に書くgitのSHA
   source.py       # 取得元の組み立て（SOURCE=fake / coupa）
   auth.py         # トークンの取得と更新
   http.py         # レート制限、応答の分類、再試行
@@ -144,6 +145,7 @@ src/coupa_record_tracking_loader/
   bq_export.py    # SQLiteからBigQueryへの書き出し（export）
   stop.py         # Ctrl+C
   status.py       # status
+  table.py        # 表の整形
   show.py         # showと整合の検査
   verify.py       # 件数の確認
   tf_guard.py     # Terraformのplanの検査（bronze_trackingの外を変えない）
@@ -171,6 +173,9 @@ scripts/
 docs/
   concept.md      # 構想
   plan.md         # 開発計画
+  grand-design.md # 設計書（RTSと照合）
+  bigquery-tables.md     # BigQueryのテーブルの仕様（terraform/が従う）
+  record-tracking-ddl.sql  # 設計書付録のDDL（参考）とrecord_tracking_resourcesの初期値
 AGENTS.md         # エージェント（Claude Code、Cursorなど）向けの指示。CLAUDE.mdはこれを読み込むだけ
 .claude/skills/   # Claude Code向けの手順（implement-phase、fake-coupa）
 ```
