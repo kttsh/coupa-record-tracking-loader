@@ -16,6 +16,19 @@ def test_query_reads_each_bronze_table() -> None:
     assert all(line.startswith("--") for line in sql.splitlines() if "$" in line), "埋め残しが無い"
 
 
+def test_bronze_is_limited_to_fetched_ranges() -> None:
+    """一部の範囲だけをロードしたとき、残りの範囲のBronzeのidを「Bronzeだけ」に数えない。
+
+    取得した範囲は`show check --plan`の覆いと同じで、succeededはid_to、failedとstoppedは
+    last_idまでを覆う。
+    """
+    sql = build_query("proj", "bronze_tracking", RESOURCES, bronze_dataset="bronze")
+    assert "FROM `proj.bronze_tracking.record_tracking_load_cycles`" in sql
+    assert "load_type = 'full_load'" in sql
+    assert "IF(status = 'succeeded', id_to, last_id) AS id_to" in sql
+    assert "AND b.id BETWEEN c.id_from AND c.id_to" in sql
+
+
 def test_dry_run_first_and_declining_runs_nothing() -> None:
     bq = FakeBigQuery()
     out: list[str] = []
@@ -40,6 +53,9 @@ def test_runs_after_confirmation_and_prints_table() -> None:
         query_rows=[
             {
                 "resource": "users",
+                "covered_from": 1,
+                "covered_to": 500,
+                "covered_ranges": 2,
                 "rts_ids": 30,
                 "bronze_ids": 29,
                 "both_ids": 29,
@@ -64,7 +80,9 @@ def test_runs_after_confirmation_and_prints_table() -> None:
     names = [str(p.name) for p in config.query_parameters]  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     assert names == ["source_instance_id", "resources"]
     assert "users" in out[1]
-    assert "RTSにもBronzeにも行が無いリソース: purchase_orders, purchase_order_lines" in out[2]
+    assert "1〜500（2区間）" in out[1]
+    assert "取得したidの範囲" in out[2]
+    assert "RTSにもBronzeにも行が無いリソース: purchase_orders, purchase_order_lines" in out[3]
 
 
 def test_bronze_tables_can_live_in_another_dataset() -> None:

@@ -2,6 +2,8 @@
 
 クエリは`sql/verify_counts.sql`に置き、Bronzeのテーブルは`record_tracking_resources`の
 `bronze_table`から埋める。先にdry runで読み取り量を表示し、確かめてから実行する。
+Bronzeは、全件ロードで取得したidの範囲（ロードの記録から決める）に入るものだけを数える。
+一部の範囲だけをロードしたときに、残りの範囲のidが「Bronzeだけ」に出ないようにするためである。
 """
 
 import logging
@@ -42,6 +44,7 @@ def build_query(
     template = Template(VERIFY_SQL_PATH.read_text(encoding="utf-8"))
     return template.substitute(
         rts_table=f"{project}.{dataset}.{Table.SATELLITE}",
+        cycles_table=f"{project}.{dataset}.{Table.LOAD_CYCLES}",
         bronze_ids="\n    UNION ALL\n".join(blocks),
     )
 
@@ -97,8 +100,9 @@ def run_verify(
         if owned:
             client.close()
 
-    headers = ["リソース", "RTSのid", "Bronzeのid", "両方", "RTSだけ", "Bronzeだけ"]
+    headers = ["リソース", "比べた範囲", "RTSのid", "Bronzeのid", "両方", "RTSだけ", "Bronzeだけ"]
     out(format_table(headers, rows))
+    out("Bronzeは、全件ロードで取得したidの範囲（比べた範囲）に入るものだけを数えています。")
     missing = [r.resource for r in resources if r.resource not in {row[0] for row in rows}]
     if missing:
         out(f"RTSにもBronzeにも行が無いリソース: {', '.join(missing)}")
@@ -109,12 +113,23 @@ def run_verify(
 def _values(row: Any) -> list[Any]:
     return [
         row["resource"],
+        _coverage(row["covered_from"], row["covered_to"], row["covered_ranges"]),
         row["rts_ids"],
         row["bronze_ids"],
         row["both_ids"],
         row["only_in_rts"],
         row["only_in_bronze"],
     ]
+
+
+def _coverage(covered_from: Any, covered_to: Any, ranges: Any) -> str:
+    """`1〜1000000`のように出す。範囲が飛び飛びなら区間の数を添える。"""
+    if covered_from is None or covered_to is None:
+        return "なし"
+    text = f"{covered_from}〜{covered_to}"
+    if ranges is not None and int(ranges) > 1:
+        text += f"（{int(ranges)}区間）"
+    return text
 
 
 def _literal(value: str) -> str:

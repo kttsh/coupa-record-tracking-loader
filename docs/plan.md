@@ -1,6 +1,6 @@
 # Coupa Record Tracking Satelliteローダー 開発計画
 
-- 版: v0.6（2026-12-17）
+- 版: v0.7（2026-12-17）
 - 前提資料: 「Coupa Record Tracking Satelliteローダー 構想 v0.3」（`docs/concept.md`、以下、構想）、「CoupaのRecord Tracking Satelliteと照合の設計 v0.2」（以下、設計書）
 - 想定読者: ローダーを実装し、動かす担当者と、作業を任せるコーディングエージェント（Devin CLIなど）
 
@@ -266,7 +266,7 @@ T8: verify を実環境で動かす。envファイルは .env.coupa-bq-verify。
    - 置き場所が違う、列の名前が違う場合は、設定の変数を足すなどの直し方を人に示し、確かめてから直す
 2. T5、T6で書いたリソースに絞って実行する。先にdry runの読み取り量が出るので、人に示し、承認を得てから実行する。
    uv run --env-file .env.coupa-bq-verify record-tracking verify --resources uoms
-3. 結果のうち、only_in_rts と only_in_bronze が0でないものについて、理由の候補を書く（試し取りでは範囲が狭いので、only_in_bronze が出るのは当然である。範囲の内側のidで差があるかを確かめる）。
+3. 結果のうち、only_in_rts と only_in_bronze が0でないものについて、理由の候補を書く（Bronze は、全件ロードで取得したidの範囲（表の「比べた範囲」）に入るものだけを数える。試し取りで範囲が狭くても、範囲の外のidは only_in_bronze に出ない）。
 
 完了の条件:
 - 2が実行でき、リソースごとの件数の表が出る
@@ -449,6 +449,7 @@ SQLiteは、M1のあとも`SINK=sqlite`で使える状態に残す。本番の�
 - `sql/verify_counts.sql`を書く。リソースごとに、RTSのidの数とBronzeのidの数を比べる
 - `verify`は、先にdry runで読み取り量を表示し、確認してから実行する。`--yes`で確認を省き、`--resources`で対象を絞る
 - 結果は、リソースごとにRTSのidの数、Bronzeのidの数、両方にあるidの数、片方にだけあるidの数を出す。Bronzeにだけあるidは、一覧に出ないレコードか削除の候補である（設計書14章の未決6）
+- Bronzeは、全件ロードで取得したidの範囲に入るものだけを数える。一部の範囲だけをロードしたときに、まだ取得していない範囲のidがBronzeにだけあるidに出ないようにするためである。取得した範囲は`show check --plan`の覆いと同じにする（`succeeded`は`id_from`〜`id_to`、`failed`と`stopped`は`id_from`〜`last_id`）。表には、比べた範囲（最小と最大、飛び飛びなら区間の数）も出す
 - Bronzeのテーブルは、RTSと同じプロジェクトの`BQ_BRONZE_DATASET`（省略するとRTSと同じデータセット）にあり、`id`と`source_instance_id`の列を持つと仮定している。T8で確かめる
 
 ### 5.4 フェーズ10: 初期ロードの実施
@@ -777,6 +778,7 @@ class Sink(Protocol):
 
 ## 改訂履歴
 
+- v0.7（2026-12-17）: `verify`で、Bronzeを全件ロードで取得したidの範囲に絞って比べるようにした（5.3節、T8）
 - v0.6（2026-12-17）: 文書どうしの食い違いを直した。開発の状態の日付とテストの件数、T5・T6の列の定義とパーティションの参照先（`terraform/`）、T8と5.3節の`BQ_BRONZE_DATASET`、3.2節の構成（`bq_export.py`、`tf_guard.py`、`terraform/`）、6章のテーブルを作る担当を直した。8章に指摘10（データセットとテーブルを作る担当と置き場所）、9.0節にv0.5の作業を足した
 - v0.5（2026-12-17）: BigQueryのTerraformをこのリポジトリ（`terraform/`）に置き、置き場所を専用のデータセット`bronze_tracking`（開発`mhi-gcp-general-lake-jp-dev`、本番`mhi-gcp-general-lake-jp-prd`）に変えた。SQLiteからBigQueryへの書き出し（`export --target dev|prd`）と、`verify`の`BQ_BRONZE_DATASET`を足した。開発の状態とT0を直した
 - v0.4（2026-12-02）: 実環境での作業をDevin CLIに任せるため、冒頭に開発の状態と、これからやること（T0〜T9のタスクとプロンプト）を置いた。終わったフェーズ0〜6の計画を9章の開発ログに移し、章の番号を詰めた（仮定は5章から4章、構想への指摘は9章から8章、フェーズ0〜6は4章から9章）。2章と5.1節に状態の列、4章に結果の列を足した。章の番号の誤り（11章、12章の指摘）を直した

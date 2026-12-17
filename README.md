@@ -40,7 +40,7 @@ uv run --env-file .env record-tracking export --target prd --sqlite data/coupa.s
 | `upload` | 取得済みで書き込みが終わっていない範囲（NDJSONが`data/`に残っているもの）を書き込む |
 | `status` | 計画ファイルの範囲を状態別に数え、残りの時間の目安を出す |
 | `show` | SQLiteに書き込んだ結果を表で出す（`cycles`、`id`、`check`） |
-| `verify` | RTSとBronzeのidの数を比べる（BigQuery。dry runの読み取り量を確かめてから実行する。`--yes`で確認を省く） |
+| `verify` | RTSとBronzeのidの数を比べる（BigQuery。Bronzeは全件ロードで取得したidの範囲だけを数える。dry runの読み取り量を確かめてから実行する。`--yes`で確認を省く） |
 | `export` | SQLiteに入ったRTSとロードの記録を、BigQuery（`--target dev`か`prd`）に書き出す。書き出し済みのロードは飛ばす。もう一度実行すると続きから書き出す |
 
 止めるときはCtrl+Cを押す。ページの区切りで止まり、それまでの行と`status = stopped`のロードの記録を書き込む。
