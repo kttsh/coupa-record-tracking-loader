@@ -7,6 +7,7 @@ import argparse
 import sys
 from collections.abc import Callable, Generator, Sequence
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from coupa_record_tracking_loader.auth import TokenError
@@ -18,7 +19,12 @@ from coupa_record_tracking_loader.plan_file import PlanFile, PlanFileError, plan
 from coupa_record_tracking_loader.planner import PlanError, make_plan
 from coupa_record_tracking_loader.resources import ResourcesError, load_resources, select_resources
 from coupa_record_tracking_loader.runner import Loader
-from coupa_record_tracking_loader.settings import Settings, SettingsError
+from coupa_record_tracking_loader.settings import (
+    ExportTarget,
+    Settings,
+    SettingsError,
+    read_export_settings,
+)
 from coupa_record_tracking_loader.show import (
     format_checks,
     run_checks,
@@ -203,6 +209,35 @@ def cmd_verify(args: argparse.Namespace) -> int:
         return run_verify(settings, resources, assume_yes=args.yes)
 
 
+def cmd_export(args: argparse.Namespace) -> int:
+    # BigQueryのライブラリは、使うコマンドのときだけ読み込む（取り込みの起動を重くしない）
+    from coupa_record_tracking_loader.bq_export import (  # noqa: PLC0415
+        DEFAULT_BATCH_ROWS,
+        ExportError,
+        run_export,
+    )
+
+    settings = read_export_settings(ExportTarget(args.target))
+    if args.sqlite is not None:
+        settings = replace(settings, sqlite_path=args.sqlite)
+    stop = StopRequest()
+    try:
+        with _logging("export"), stop.handle_sigint():
+            summary = run_export(
+                settings,
+                dry_run=args.dry_run,
+                assume_yes=args.yes,
+                batch_rows=args.batch_rows or DEFAULT_BATCH_ROWS,
+                stop=stop,
+            )
+    except ExportError as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        return EXIT_FAILED
+    if summary is None:
+        return EXIT_FAILED
+    return EXIT_INTERRUPTED if summary.stopped else EXIT_OK
+
+
 def _check_instance(plan_file: PlanFile, settings: Settings) -> None:
     planned = plan_file.plan.source_instance_id
     if planned != settings.source_instance_id:
@@ -277,6 +312,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--yes", action="store_true", help="dry runの読み取り量を確かめずに実行する"
     )
     verify.set_defaults(handler=cmd_verify)
+
+    export = commands.add_parser(
+        "export", help="SQLiteに入ったRTSとロードの記録を、BigQuery（devかprd）に書き出す"
+    )
+    export.add_argument(
+        "--target",
+        required=True,
+        choices=[t.value for t in ExportTarget],
+        help="書き出し先。dev（開発）かprd（本番）",
+    )
+    export.add_argument("--sqlite", type=Path, help="書き出し元のSQLite。省略するとSQLITE_PATH")
+    export.add_argument(
+        "--batch-rows",
+        type=_positive_int,
+        help="1つのload jobに入れるRTSの行の目安（既定は20万行）",
+    )
+    export.add_argument(
+        "--dry-run", action="store_true", help="書き出すものを数えるだけで、書き込まない"
+    )
+    export.add_argument("--yes", action="store_true", help="prdへの書き込みの確認を省く")
+    export.set_defaults(handler=cmd_export)
 
     return parser
 

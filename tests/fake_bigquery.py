@@ -3,6 +3,7 @@
 load jobはjob IDごとに覚え、同じjob IDでは`Conflict`を投げる（本物の409）。
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import IO, Any
 
@@ -38,6 +39,10 @@ class FakeBigQuery:
         default_factory=list[tuple[str, bigquery.QueryJobConfig | None]]
     )
     query_rows: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    query_handler: Callable[[str, bigquery.QueryJobConfig | None], list[dict[str, Any]]] | None = (
+        None
+    )
+    """クエリの結果を、SQLとパラメーターから作る。Noneなら`query_rows`を返す。"""
     configs: list[bigquery.LoadJobConfig] = field(default_factory=list[bigquery.LoadJobConfig])
     closed: bool = False
 
@@ -73,6 +78,8 @@ class FakeBigQuery:
         self.queries.append((query, job_config))
         if job_config is not None and job_config.dry_run:  # pyright: ignore[reportUnknownMemberType]
             return FakeJob("dry", total_bytes_processed=3 * 1024**3)
+        if self.query_handler is not None:
+            return FakeJob("q", rows=self.query_handler(query, job_config))
         return FakeJob("q", rows=self.query_rows)
 
     def close(self) -> None:

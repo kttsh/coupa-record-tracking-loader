@@ -1,0 +1,122 @@
+[
+  {
+    "name": "load_cycle_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "ロードの識別子（UUID）"
+  },
+  {
+    "name": "source_instance_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Coupaテナントの識別子（Bronzeと同じ値）"
+  },
+  {
+    "name": "resource",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "対象リソース"
+  },
+  {
+    "name": "load_type",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "lookback / full_load / get_by_id"
+  },
+  {
+    "name": "window_start",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "lookbackでのupdated_atの下限（含む）"
+  },
+  {
+    "name": "window_end",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "lookbackでのupdated_atの上限（含まない）"
+  },
+  {
+    "name": "id_from",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "全件ロードでのidの下限（含む）"
+  },
+  {
+    "name": "id_to",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "全件ロードでのidの上限（含む）。最上位の範囲はロード開始時の最大id"
+  },
+  {
+    "name": "request_template",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "実際に送ったクエリの雛形（fields・order_byを含む）"
+  },
+  {
+    "name": "started_at",
+    "type": "TIMESTAMP",
+    "mode": "REQUIRED",
+    "description": "開始時刻"
+  },
+  {
+    "name": "finished_at",
+    "type": "TIMESTAMP",
+    "mode": "REQUIRED",
+    "description": "終了時刻"
+  },
+  {
+    "name": "status",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "succeeded / failed / stopped"
+  },
+  {
+    "name": "completed",
+    "type": "BOOLEAN",
+    "mode": "REQUIRED",
+    "description": "件数がlimit未満のページまで取得し終えたか。削除の推定はTRUEの全件ロードだけで行う"
+  },
+  {
+    "name": "pages",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "取得したページ数"
+  },
+  {
+    "name": "records",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "取得したレコード数"
+  },
+  {
+    "name": "api_calls",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "APIの呼び出し回数（再試行を含む）"
+  },
+  {
+    "name": "http_errors",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "HTTPエラーの数"
+  },
+  {
+    "name": "last_id",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "最後に取得したid。失敗したときの再開点"
+  },
+  {
+    "name": "error_message",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "失敗の内容"
+  },
+  {
+    "name": "code_version",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "ロードのプログラムの版（gitのSHA）"
+  }
+]

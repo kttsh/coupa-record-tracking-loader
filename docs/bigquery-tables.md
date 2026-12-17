@@ -1,28 +1,30 @@
 # Record Tracking SatelliteのBigQueryのテーブル 仕様
 
-v0.2 2026-12-16
+v0.4 2026-12-17
 
-設計書（`docs/grand-design.md`）の3章で作るBigQueryのオブジェクト（テーブル4つ、判定関数1つ、ビュー2つ）を、Terraformで作るための仕様である。
-10章に、LLMにTerraformを書かせるときのプロンプトを置く。
-列の定義の正本は、procurement-managementのTerraformのスキーマのファイル（`schemas/*.json`）とする（1章の3）。
-Terraformができるまでは、`docs/record-tracking-ddl.sql`（v0.2）が唯一の定義である。この文書の列の表は、そのDDLから機械的に写した。
+設計書（`docs/grand-design.md`）の3章で作るBigQueryのオブジェクト（データセット1つ、テーブル4つ、判定関数1つ、ビュー2つ）を、Terraformで作るための仕様である。
+Terraformは、このリポジトリの`terraform/`にある（1章の1）。使い方は`terraform/README.md`にある。
+列の定義の正本は、`terraform/schemas/*.json`である（1章の3）。この文書の列の表と`docs/record-tracking-ddl.sql`は参考である。
 
-## 1. 決めたこと（2026-12-16）
+## 1. 決めたこと
 
 | # | 項目 | 決定 | 理由 |
 | --- | --- | --- | --- |
-| 1 | Terraformを置くリポジトリ | procurement-management | 設計書14章の未決2で、データセットとテーブルの作成はprocurement-managementが受け持つと決まっている |
-| 2 | 作る範囲 | 7つすべて。照合の4つは変数`enable_reconciliation`で切り替える | 本番では7つとも要る。検証用のデータセットにはBronzeのparsedテーブルが無く、照合のビューを作れない |
-| 3 | 列の定義の正本 | Terraformのスキーマのファイル。`docs/record-tracking-ddl.sql`は「参考」と明記して残す | 正本が2つあると、いずれ定義がずれる。ずれるとローダーのload jobが失敗する（7章） |
+| 1 | Terraformを置くリポジトリ | このリポジトリ（`terraform/`）。2026-12-17に、procurement-managementから変えた | テーブルの列はローダーと一緒に変わる。同じリポジトリに置けば、列とローダーのずれをテストで見つけられる |
+| 2 | 作る範囲 | データセットと7つすべて。照合の4つは変数`enable_reconciliation`で切り替える | 本番では7つとも要る。Bronzeのparsedテーブルが無い環境では照合のビューを作れない |
+| 3 | 列の定義の正本 | `terraform/schemas/*.json`。`docs/record-tracking-ddl.sql`は「参考」と明記して残す | 正本が2つあると、いずれ定義がずれる。ずれるとローダーのload jobが失敗する（7章） |
 | 4 | 本番の既存のテーブル | 無い。すべて新規に作る | `import`ブロックは要らない |
 | 5 | IAM | 含めない | 権限はGCPの管理者が付ける（計画6章）。8章は、管理者に依頼するときの一覧として使う |
+| 6 | 置き場所 | 専用のデータセット`bronze_tracking`。開発は`mhi-gcp-general-lake-jp-dev`、本番は`mhi-gcp-general-lake-jp-prd`（2026-12-17） | Bronzeのparsedテーブルがある`bronze`と分ければ、データセットごとTerraformで管理しても、ほかのテーブルの権限や設定を上書きしない |
+| 7 | 環境の切り替えと状態 | 1つのルートモジュールを、workspace（`dev`、`prd`）と`envs/<dev\|prd>.tfvars`で切り替える。状態はGCSに置かず、このリポジトリ（`terraform/terraform.tfstate.d/`）に置いてgitで管理する（2026-12-17） | 開発と本番で同じ定義を使う。状態を置くバケットを別に用意しなくてよい |
 
-Terraformができたあとに列を変えるときは、procurement-managementのスキーマのファイルを直し、`docs/record-tracking-ddl.sql`とこの文書の4章を参考として合わせる。
+列を変えるときは、`terraform/schemas/*.json`を直し、`docs/record-tracking-ddl.sql`とこの文書の4章を参考として合わせる。
 
 ## 2. 作るもの
 
 | オブジェクト | 種類 | 書く人 | 読む人 | `enable_reconciliation`がfalseのとき |
 | --- | --- | --- | --- | --- |
+| `bronze_tracking` | データセット | — | — | 作る |
 | `record_tracking_resources` | テーブル | 人（手で管理） | ローダー、照合 | 作る |
 | `record_tracking_load_cycles` | テーブル | ローダー（load job） | 照合、人 | 作る |
 | `record_tracking_satellite` | テーブル | ローダー（load job） | 照合、`verify` | 作る |
@@ -31,31 +33,41 @@ Terraformができたあとに列を変えるときは、procurement-management�
 | `record_reconciliation_landed_versions` | ビュー | — | 照合の更新 | 作らない |
 | `record_reconciliation_refetch_targets` | ビュー | — | 再取得 | 作らない |
 
-置き場所は、本番が`mhi-gcp-general-lake-jp-prd.bronze`である（設計書14章の未決1で決定）。
-検証用は、同じプロジェクトか別のプロジェクトに、別の名前のデータセットを置く。
+置き場所は、開発が`mhi-gcp-general-lake-jp-dev.bronze_tracking`、本番が`mhi-gcp-general-lake-jp-prd.bronze_tracking`である（1章の6）。
+設計書14章の未決1の決定（`bronze`に置く）を、2026-12-17に変えた。照合のビューは、同じプロジェクトの`bronze`にあるBronzeのparsedテーブルを読む。
 
 ## 3. 共通の決まり
 
 ### 3.1 変数
 
-project、datasetを直書きしない。本番と検証用を変数だけで切り替える。
+project、datasetを直書きしない。開発と本番を変数だけで切り替える。
 
 | 変数 | 型 | 既定 | 内容 |
 | --- | --- | --- | --- |
-| `project_id` | string | なし | 作る先のプロジェクト |
-| `dataset_id` | string | なし | 作る先のデータセット。本番は`bronze` |
+| `project_id` | string | なし | 作る先のプロジェクト。開発は`mhi-gcp-general-lake-jp-dev`、本番は`mhi-gcp-general-lake-jp-prd` |
+| `dataset_id` | string | `bronze_tracking` | 作る先のデータセット |
+| `location` | string | なし | データセットのロケーション。`bronze`と同じにする |
 | `bronze_project_id` | string | `project_id`と同じ | `record_reconciliation_landed_versions`が読むBronzeのparsedテーブルのプロジェクト |
-| `bronze_dataset_id` | string | `dataset_id`と同じ | 同じくデータセット |
-| `enable_reconciliation` | bool | `true` | 照合の4つを作るか |
-| `labels` | map(string) | `{}` | テーブルに付けるラベル |
+| `bronze_dataset_id` | string | `bronze` | 同じくデータセット |
+| `environment` | string | なし | `dev`か`prd`。terraform workspaceと同じにする（違えば`plan`で止まる） |
+| `enable_reconciliation` | bool | `true` | 照合の4つを作るか。開発も本番も`true` |
+| `labels` | map(string) | `{}` | データセットとテーブルに付けるラベル |
 
-`bronze_*`は既定で`project_id`、`dataset_id`と同じにする。Terraformの変数の既定値は、ほかの変数を参照できない。`null`を既定にして、`locals`で`coalesce`する。
+`bronze_project_id`は既定で`project_id`と同じにする。Terraformの変数の既定値は、ほかの変数を参照できない。`null`を既定にして、`locals`で`coalesce`する。
 
 ### 3.2 データセット
 
-データセットはTerraformで作らない。参照もしない（`data`ソースも置かない）。
-本番の`bronze`は、`ingested_files_log`やBronzeのparsedテーブルと共有している。Terraformの管理に入れると、ほかのテーブルの権限やデータセットの設定を上書きするおそれがある。
-ロケーションはデータセットのものを引き継ぐ。ローダーの`BQ_LOCATION`は、データセットのロケーションと同じ値にする。
+データセット`bronze_tracking`はTerraformで作る（1章の6）。RTSと照合のオブジェクトだけを置き、ほかのものを置かない。
+`bronze`データセットはTerraformで作らない。参照もしない（`data`ソースも置かない）。`ingested_files_log`やBronzeのparsedテーブルと共有しているためである。
+ロケーションは`bronze`と同じにする。違うと、照合のビューが`bronze`のテーブルを読めない。ローダーの`BQ_LOCATION`、`BQ_DEV_LOCATION`、`BQ_PRD_LOCATION`も同じ値にする。
+データセットには`prevent_destroy`を付け、`delete_contents_on_destroy`を`false`にする。既定のテーブルの有効期限（`default_table_expiration_ms`）を付けない。
+
+`bronze_tracking`以外のデータセットは、Terraformでもローダーでも変えない。次のガードレールで止める（詳しくは`terraform/README.md`）。
+
+- 変数`dataset_id`は`bronze_tracking`しか受け付けない
+- `data`ブロック、IAM、job、provisionerを書かない。テストで確かめる
+- 適用は`scripts/terraform_guard.py apply <env>`で行い、planに`bronze_tracking`の外への変更や、データを持つものの削除があれば止める
+- ローダーは`bronze_tracking`以外に書き込まない（`settings.WRITABLE_DATASET`、`BigQuerySink`）
 
 ### 3.3 消さない、期限を付けない
 
@@ -242,7 +254,7 @@ project、datasetを直書きしない。本番と検証用を変数だけで切
 `google_bigquery_table`の`view { query = ..., use_legacy_sql = false }`で作る。`use_legacy_sql`の既定はtrueなので、必ず書く。
 
 - 20のBronzeのparsedテーブル（`purchase_orders`から`uoms`まで）を`UNION ALL`でつなぐ。参照先は`bronze_project_id`、`bronze_dataset_id`にする
-- 20のテーブルがその場所に無いと、ビューを作れない。検証用のデータセットでは`enable_reconciliation = false`にする
+- 20のテーブルがその場所に無いと、ビューを作れない。そろっていない環境では`enable_reconciliation = false`にする（開発と本番はどちらもそろっているので`true`）
 - 説明は`照合: Bronze parsedテーブルの版を縦に並べたもの（型付き列のみ）`
 
 ### 5.3 record_reconciliation_refetch_targets
@@ -264,7 +276,7 @@ project、datasetを直書きしない。本番と検証用を変数だけで切
 
 ## 7. ローダーとの約束
 
-ローダー（このリポジトリ）は、`record_tracking_satellite`と`record_tracking_load_cycles`に、load jobでNDJSONを書く。load jobの設定は次のとおりである（`bq_writer.load_job_config`）。
+ローダーは、`record_tracking_satellite`と`record_tracking_load_cycles`に、load jobでNDJSONを書く。書くのは、`SINK=bigquery`の`run`と`upload`、SQLiteからの書き出し（`export --target dev|prd`、`bq_export.py`）である。load jobの設定は次のとおりである（`bq_writer.load_job_config`）。
 
 | 設定 | 値 | テーブルの側に求めること |
 | --- | --- | --- |
@@ -272,6 +284,8 @@ project、datasetを直書きしない。本番と検証用を変数だけで切
 | `write_disposition` | `WRITE_APPEND` | — |
 | `ignore_unknown_values` | `False` | NDJSONのキーがすべて列としてあること。列の名前を変えると、load jobが失敗する |
 | `max_bad_records` | `0` | 1行でも型が合わなければ、そのNDJSONは何も書かれない |
+
+`export`は、SQLiteのテーブルの列をそのままNDJSONのキーにする。`tests/test_bq_export.py`が、そのキーと順序が`terraform/schemas/*.json`と同じであることを確かめている。
 
 NDJSONは、4.2と4.3の列をすべてキーに持つ（値がNULLの列も書く）。このため、テーブルの側では次を守る。
 
@@ -287,81 +301,49 @@ Terraformには含めない（1章の5）。GCPの管理者に依頼するとき
 
 | 主体 | 対象 | ロール | 用途 |
 | --- | --- | --- | --- |
-| ローダーのサービスアカウント | `BQ_JOB_PROJECT` | `roles/bigquery.jobUser` | load jobとクエリの実行 |
-| 同上 | `record_tracking_satellite`、`record_tracking_load_cycles` | `roles/bigquery.dataEditor` | load jobでの追記、`get_job`のあとの確かめ |
+| ローダーのサービスアカウント | `BQ_JOB_PROJECT`（`export`では`BQ_DEV_JOB_PROJECT`、`BQ_PRD_JOB_PROJECT`） | `roles/bigquery.jobUser` | load jobとクエリの実行 |
+| 同上 | `record_tracking_satellite`、`record_tracking_load_cycles` | `roles/bigquery.dataEditor` | load jobでの追記、`get_job`のあとの確かめ、`export`が書き出し済みのロードを調べるクエリ |
+| `terraform apply`を実行する人 | `mhi-gcp-general-lake-jp-dev`、`mhi-gcp-general-lake-jp-prd` | `roles/bigquery.dataOwner`か`roles/bigquery.admin` | データセット、テーブル、関数、ビューの作成 |
 | 同上 | `record_tracking_resources` | `roles/bigquery.dataViewer` | リソースの設定の読み込み |
 | 同上 | Bronzeのparsedテーブル | `roles/bigquery.dataViewer` | `verify` |
 
-データセット単位ではなく、テーブル単位で付けるよう依頼する。データセット単位で付けると、ほかのBronzeのテーブルにも書けてしまう。
+`bronze_tracking`にはRTSと照合のオブジェクトしか置かないので、ローダーへの`dataEditor`はデータセット単位でもよい。`bronze`への権限は、`verify`のための`dataViewer`だけにする。
+ガードレール（3.2節）はコードの側の歯止めである。`bronze`に書けない権限にしておくことが、いちばん確かな歯止めになる。
 
 ## 9. 確かめ方
 
-Terraformができたら、検証用のデータセットで次を確かめる。
+`terraform/README.md`の「確かめ方」に従う。開発（`mhi-gcp-general-lake-jp-dev`）で確かめてから本番に作る。
 
-1. `terraform plan`に、`bronze`データセットそのものと、本番のテーブルが出てこない
-2. `terraform apply`のあと、4つのテーブルについて`bq show --schema --format=prettyjson <project>:<dataset>.<table>`の出力が、`schemas/<table>.json`と一致する
+1. `terraform plan`に、`bronze`データセットとそのテーブルが出てこない
+2. `terraform apply`のあと、4つのテーブルについて`bq show --schema --format=prettyjson <project>:bronze_tracking.<table>`の出力が、`terraform/schemas/<table>.json`と一致する
 3. 同じく`bq show --format=prettyjson`で、パーティション、クラスタ、説明が4章と一致し、`expirationTime`と`requirePartitionFilter`が無い
 4. 続けて`terraform plan`を流し、差分が0件である
-5. `docs/record-tracking-ddl.sql`の8節のINSERTを流したあと、`uv run --env-file .env.coupa-bq-verify record-tracking plan`が通る（`RESOURCES_FROM=bigquery`の読み込み）
-6. 計画のT5（BigQueryへの書き込み）が、このテーブルに対して通る
+5. `docs/record-tracking-ddl.sql`の8節のINSERTを流したあと、`RESOURCES_FROM=bigquery`で`record-tracking plan`が通る
+6. `record-tracking export --target dev`が、このテーブルに書き出せる。計画のT5（BigQueryへの書き込み）も通る
 
 スキーマを変えるときは、applyの前にplanの出力を読む。`must be replaced`や`forces replacement`が出たら、applyしない。`prevent_destroy`でapplyは止まるが、止まったら作り直しになる変更を入れようとしている合図である。
 
-## 10. LLMへのプロンプト
+## 10. Terraformの構成
 
-1章で決めたことは、プロンプトに入れてある。
-残る`{{...}}`（ディレクトリ、版、backend）は、procurement-managementの決まりに合わせて埋めてから渡す。
-この文書と`docs/record-tracking-ddl.sql`を一緒に渡す。
+| ファイル | 中身 |
+| --- | --- |
+| `terraform/versions.tf` | Terraformとproviderの版（`hashicorp/google ~> 8.12`）、localのbackend |
+| `terraform/variables.tf` | 3.1の変数 |
+| `terraform/main.tf` | データセットと、テーブル3つ（`record_tracking_resources`、`record_tracking_load_cycles`、`record_tracking_satellite`） |
+| `terraform/reconciliation.tf` | 照合の4つ（`enable_reconciliation`で切り替える） |
+| `terraform/outputs.tf` | データセット、ロケーション、作ったテーブルの一覧 |
+| `terraform/schemas/*.json` | 4つのテーブルの列。列の定義の正本 |
+| `terraform/sql/` | 関数の本体と、2つのビューのクエリ。DDLの5〜7節を写し、参照先だけを`templatefile`の変数にした |
+| `terraform/envs/` | 環境ごとの変数（`dev.tfvars`、`prd.tfvars`） |
+| `terraform/terraform.tfstate.d/` | workspaceごとの状態。`apply`のあとにコミットする |
 
-```text
-BigQueryのテーブル、関数、ビューを作るTerraformを書いてほしい。
-仕様は添付の docs/bigquery-tables.md（以下「仕様」）で、列の定義の元は docs/record-tracking-ddl.sql（以下「DDL」）である。
-仕様とDDLが食い違うときは仕様に従う。仕様に書いていないことを自分で決めたときは、最後の報告に必ず挙げる。
-仕様が参照している設計書、計画、ローダー（record-tracking）のコードとSQLは、別のリポジトリにあり、渡していない。背景の説明として読み、探さない。仕様9章の5と6はローダーの側で行うので、ここでは行わない。
-
-## 前提
-- 置き場所: procurement-management の {{ディレクトリ。例: terraform/record_tracking/}}。リポジトリにすでにTerraformがあれば、その書き方（ディレクトリの構成、命名、providerの版、backend）に合わせる
-- Terraform と hashicorp/google provider の版: {{リポジトリの決まり。無ければ「作業の時点の最新の安定版を ~> で固定する」}}
-- backend: {{リポジトリの決まり。無ければ「書かない。TODOのコメントだけ置く」}}
-- 作る範囲: 仕様2章の7つすべて。照合の4つ（record_reconciliation、record_reconciliation_classify、2つのビュー）は enable_reconciliation で切り替え、既定は true にする
-- 本番に既存のテーブルは無い。すべて新規に作る。import ブロックは書かない
-- IAM は含めない。google_*_iam_* のリソースを書かない
-- 列の定義の正本は、今後このTerraformの schemas/*.json になる。DDLは参考として残る
-
-## 作るもの
-- versions.tf、variables.tf、main.tf（またはオブジェクトの種類ごとのファイル）、outputs.tf
-- schemas/<テーブル名>.json（4テーブル分）。仕様4章の表のとおりの列、順序、type、mode、description にする
-- envs/verify.tfvars.example と envs/prod.tfvars.example。値は仮のものにし、prod は project_id = "mhi-gcp-general-lake-jp-prd"、dataset_id = "bronze" にする
-- README.md（使い方、変数、9章の確かめ方、スキーマを変えるときの注意、列の定義の正本が schemas/*.json であること）
-
-## 必ず守ること
-- project と dataset を直書きしない。仕様3.1の変数で切り替える。bronze_project_id と bronze_dataset_id は null を既定にし、locals で coalesce する
-- google_bigquery_dataset を作らない。data ソースでも参照しない
-- 4つのテーブルに deletion_protection = true と lifecycle { prevent_destroy = true } を付ける
-- expiration_time、パーティションの expiration_ms、require_partition_filter を書かない
-- schema の type は INTEGER、BOOLEAN、STRING、TIMESTAMP、RECORD を使う。INT64、BOOL と書かない
-- mode は REQUIRED、NULLABLE、REPEATED のどれかを全列に明示する
-- description は仕様の表の文字列をそのまま写す。英訳、要約、句読点の変更をしない（表の中の \| は | に戻す）
-- パーティションの field とクラスタの列の順序は仕様4章のとおりにする
-- record_reconciliation の主キーは table_constraints で書く。使う provider の版で書けない場合は、書かずに報告する
-- 関数は google_bigquery_routine で作り、引数と戻り値の型は jsonencode({ typeKind = "..." }) で書く
-- ビューは view { use_legacy_sql = false } を明示する。クエリはDDLの本文を写し、テーブルの参照だけを変数に置き換える。それ以外のSQLを書き換えない
-- record_reconciliation_refetch_targets には、参照する2つのテーブルへの depends_on を書く
-- record_tracking_resources の行を入れる処理（google_bigquery_job など）を書かない
-- 列の追加、削除、名前の変更、型の変更をしない。仕様とDDLに無い列を足さない
-
-## 終わったら
-次を報告する。
-1. 作ったファイルの一覧
-2. 仕様9章の1〜4を確かめるためのコマンド（実行はしなくてよい）
-3. terraform validate と terraform fmt -check の結果
-4. 仕様に書いていないことで自分で決めたこと
-5. 仕様どおりに書けなかったこと（provider の制約など）とその理由
-```
+v0.2までの10章（procurement-managementでLLMにTerraformを書かせるプロンプト）は、Terraformをこのリポジトリに置くことにしたので消した。
 
 ## 改訂履歴
 
 | 版 | 日付 | 内容 |
 | --- | --- | --- |
 | v0.1 | 2026-12-16 | 初版。`docs/record-tracking-ddl.sql` v0.2から作成 |
+| v0.4 | 2026-12-17 | `bronze_tracking`以外のデータセットに触れないガードレールを足した（3.2節、8章） |
+| v0.3 | 2026-12-17 | Terraformをこのリポジトリ（`terraform/`）に置くことにした。状態もGCSに置かず、このリポジトリに置く。開発でも照合の4つを作る。置き場所を専用のデータセット`bronze_tracking`（開発`mhi-gcp-general-lake-jp-dev`、本番`mhi-gcp-general-lake-jp-prd`）に変え、データセットもTerraformで作ることにした。1章、2章、3.1節、3.2節、7〜9章を直し、10章をTerraformの構成に替えた |
 | v0.2 | 2026-12-16 | プロンプトに、渡していない資料を探さないことを足した。1章の5つを決めた（procurement-managementに置く、7つすべて、Terraformを正本にする、既存のテーブルは無い、IAMは含めない）。プロンプトに反映した |

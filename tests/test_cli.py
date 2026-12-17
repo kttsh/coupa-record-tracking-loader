@@ -14,7 +14,7 @@ from coupa_record_tracking_loader.cli import (
 
 ROOT = Path(__file__).parents[1]
 
-COMMANDS = ["plan", "run", "upload", "status", "show", "verify"]
+COMMANDS = ["plan", "run", "upload", "status", "show", "verify", "export"]
 
 
 def test_help_lists_all_commands(capsys: pytest.CaptureFixture[str]) -> None:

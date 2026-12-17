@@ -1,0 +1,80 @@
+[
+  {
+    "name": "resource",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "リソース名。Bronze parsedテーブル名と同じ（例はpurchase_orders）"
+  },
+  {
+    "name": "bronze_table",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Bronze側の版を読むBronze parsedテーブル"
+  },
+  {
+    "name": "api_path",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "一覧APIのパス（例は/api/purchase_orders）。NULLは独立にロードしない子リソース"
+  },
+  {
+    "name": "parent_resource",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "親リソース。トップレベルはNULL"
+  },
+  {
+    "name": "parent_id_column",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Bronze上の親IDの列（例はorder_header_id）"
+  },
+  {
+    "name": "status_field",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "一覧でupdated-atと一緒に取得する状態の項目（例はstatus）。無いリソースはNULL"
+  },
+  {
+    "name": "lookback_lags_hours",
+    "type": "INTEGER",
+    "mode": "REPEATED",
+    "description": "lookbackで取得し直すupdated_atの範囲の遅れ（時間）。空ならlookbackしない"
+  },
+  {
+    "name": "full_load_cycle_days",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "全件ロードで一周する日数。NULLなら全件ロードしない"
+  },
+  {
+    "name": "full_load_chunk_ids",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "全件ロードの1単位のidの幅"
+  },
+  {
+    "name": "refetch_grace_minutes",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "差分が出てから再取得するまで待つ時間（分）"
+  },
+  {
+    "name": "refetch_max_per_run",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "1回の再取得の上限件数。超えたら再取得せず警告する"
+  },
+  {
+    "name": "active",
+    "type": "BOOLEAN",
+    "mode": "REQUIRED",
+    "description": "ロードと照合の対象か"
+  },
+  {
+    "name": "note",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "メモ"
+  }
+]

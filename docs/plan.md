@@ -1,6 +1,6 @@
 # Coupa Record Tracking Satelliteローダー 開発計画
 
-- 版: v0.4（2026-12-02）
+- 版: v0.5（2026-12-17）
 - 前提資料: 「Coupa Record Tracking Satelliteローダー 構想 v0.3」（`docs/concept.md`、以下、構想）、「CoupaのRecord Tracking Satelliteと照合の設計 v0.2」（以下、設計書）
 - 想定読者: ローダーを実装し、動かす担当者と、作業を任せるコーディングエージェント（Devin CLIなど）
 
@@ -12,6 +12,13 @@
 M1（偽のCoupaとSQLiteで`plan`→`run`→`show`が通る）まで、macOSで作り終えた。
 フェーズ7・9のコード（`BigQuerySink`、`RESOURCES_FROM=bigquery`、`scripts/probe.py`、`verify`）も書いたが、本物のCoupaとBigQueryにはまだ接続していない。
 テストは246件あり、すべて通る（約1.5秒。ネットワークに出ない）。ruff、pyright（strict）もエラーは0件である。
+
+2026-12-17に方針を2つ変え、コードを足した（テストは266件）。どちらも本物のGCPではまだ動かしていない。
+
+- BigQueryのTerraformをこのリポジトリ（`terraform/`）に置く。置き場所は専用のデータセット`bronze_tracking`で、開発は`mhi-gcp-general-lake-jp-dev`、本番は`mhi-gcp-general-lake-jp-prd`である。データセットもTerraformで作る（`docs/bigquery-tables.md` v0.3）
+- 取り込みはSQLiteに書き（別の環境ですでに動いている）、`export --target dev|prd`でBigQueryに書き出す。取り込みの処理（`run`、`SqliteSink`、SQLiteのスキーマ）は変えていない。`SINK=bigquery`で`run`から直に書く経路も残してある
+
+この計画で「検証用のデータセット」と書いたものは、開発の`mhi-gcp-general-lake-jp-dev.bronze_tracking`を指す。
 
 | フェーズ | 状態 | 残り |
 | --- | --- | --- |
@@ -26,7 +33,7 @@ M1（偽のCoupaとSQLiteで`plan`→`run`→`show`が通る）まで、macOSで
 
 - 4章の仮定は、どれもまだ本物のCoupaで確かめていない
 - `show`はSQLiteだけを読む。BigQueryに書いた結果の整合の検査（`show check`と同じ内容）は、まだ無い（T6で作る）
-- `verify`は、BronzeのテーブルがRTSと同じプロジェクトとデータセットにあり、`id`と`source_instance_id`の列を持つと仮定している（T8で確かめる）
+- `verify`は、BronzeのテーブルがRTSと同じプロジェクトにあり（データセットは`BQ_BRONZE_DATASET`）、`id`と`source_instance_id`の列を持つと仮定している（T8で確かめる）
 - プロキシは`HTTPS_PROXY`を`httpx`と`google-cloud-bigquery`がそれぞれ読むだけである。社内のプロキシがTLSを検査している場合の証明書の扱いは、まだ無い（T2、T5で確かめる）
 
 ## これからやること
@@ -63,7 +70,7 @@ M1（偽のCoupaとSQLiteで`plan`→`run`→`show`が通る）まで、macOSで
 - コマンドは uv run --env-file <人が指定したファイル> record-tracking ... の形で実行する。どのenvファイルを使うかはタスクに書いてある。
 - Coupaには書き込まない。使うのは一覧のGETとトークンのPOSTだけ。exportedフラグも読み書きしない。
 - 秒間の呼び出しはRATE_LIMIT_RPSの既定（5）を超えない。テナントの上限（毎秒25）はDataSpiderなどと共有している。
-- BigQueryに書き込むのは検証用のデータセットだけ。本番のデータセットへの書き込みは、T9で人が指示するまで行わない。
+- BigQueryに書き込むのは検証用のデータセット（mhi-gcp-general-lake-jp-dev.bronze_tracking、export --target dev）だけ。本番（mhi-gcp-general-lake-jp-prd、export --target prd）への書き込みと本番でのterraform applyは、T9で人が指示するまで行わない。
 - トークン、Authorization、client_secret、応答の実データ（取引先名、人名、金額、メールアドレスなど）を、コード、テストのデータ、docs、ログの抜粋、報告に書かない。書いてよいのは件数、id、キーの名前、型、時間、バイト数だけ。
 - 依存を足す前に人に相談する。
 - コードを直したら uv run pytest、uv run ruff check、uv run ruff format --check、uv run pyright を通す。テストはネットワークに出ないままにする（本物の応答に合わせるときも、偽のCoupaと tests/fake_bigquery.py を直す）。
@@ -81,11 +88,11 @@ Devinに頼む前に、人が次をそろえる。6章の表も見る。
 
 - [ ] OAuthクライアント（client credentials、14リソースの読み取りのスコープ）を受け取る
 - [ ] サービスアカウントのキーを受け取り、リポジトリの外に置く。権限は、`BQ_JOB_PROJECT`での`bigquery.jobUser`、検証用のデータセットへの追記、`record_tracking_resources`とBronzeのテーブルの読み取り
-- [ ] 検証用のデータセットを作る。`docs/record-tracking-ddl.sql`のテーブルを、データセットの名前を替えて作り、`record_tracking_resources`に初期値を入れる
+- [ ] 開発のデータセットを作る。`terraform/README.md`に従い、`mhi-gcp-general-lake-jp-dev`に`bronze_tracking`とテーブルを作り、`record_tracking_resources`に初期値を入れる
 - [ ] Windows PCに、git、uv、Python 3.14（`uv python install 3.14`）、Devin CLIを入れ、このリポジトリを置く
 - [ ] envファイルを2つ作る。中身は`.env.example`を写して埋める。どちらもgitの対象外である
   - `.env.coupa-sqlite`（T2〜T4）: `SOURCE=coupa`、`SINK=sqlite`、`SQLITE_PATH=data/coupa.sqlite3`、`RESOURCES_FROM=file`、Coupaの資格情報、`SOURCE_INSTANCE_ID`、`HTTPS_PROXY`
-  - `.env.coupa-bq-verify`（T5〜T8）: 上に加えて`SINK=bigquery`、`RESOURCES_FROM=bigquery`、`GOOGLE_APPLICATION_CREDENTIALS`、`BQ_PROJECT`、`BQ_DATASET`（検証用）、`BQ_JOB_PROJECT`、`BQ_LOCATION`
+  - `.env.coupa-bq-verify`（T5〜T8）: 上に加えて`SINK=bigquery`、`RESOURCES_FROM=bigquery`、`GOOGLE_APPLICATION_CREDENTIALS`、`BQ_PROJECT`（`mhi-gcp-general-lake-jp-dev`）、`BQ_DATASET`（`bronze_tracking`）、`BQ_JOB_PROJECT`、`BQ_LOCATION`、`BQ_BRONZE_DATASET`（`bronze`）。`export --target dev`を使うときは`BQ_DEV_CREDENTIALS`も
 - [ ] 本番用の`.env.coupa-bq-prod`は、T9の直前まで作らない
 
 ### T1: Windowsでの土台の確認（フェーズ6の残り）
@@ -463,7 +470,7 @@ SQLiteは、M1のあとも`SINK=sqlite`で使える状態に残す。本番の�
 | 設計書付録のDDL | SQLiteのテーブルと`examples/resources.json`の形 | 手元の設計書 | 3 |
 | OAuthクライアント（client credentials、14リソースの読み取りのスコープ） | Coupaの呼び出し | Coupaの管理者 | 7 |
 | サービスアカウントのキーと権限（`BQ_JOB_PROJECT`での`bigquery.jobUser`、書き込み先のテーブルへの追記、`record_tracking_resources`とBronzeのテーブルの読み取り） | BigQuery | GCPの管理者 | 7、9 |
-| 検証用のデータセット（本番と同じDDLのテーブル） | フェーズ7の試験 | procurement-management、または自分で作る | 7 |
+| 検証用のデータセット（`mhi-gcp-general-lake-jp-dev.bronze_tracking`） | フェーズ7の試験 | このリポジトリの`terraform/`で作る | 7 |
 | 本番のテーブルと`record_tracking_resources`の中身 | 本番のロード | procurement-management | 7、10 |
 | リソースとBronzeのテーブルの対応 | `verify` | Bronzeの担当 | 9 |
 | 利用量の合意（設計書14章の未決7） | 本番のロード | Coupaの管理者、DataSpiderの担当 | 10 |
@@ -764,6 +771,7 @@ class Sink(Protocol):
 
 ## 改訂履歴
 
+- v0.5（2026-12-17）: BigQueryのTerraformをこのリポジトリ（`terraform/`）に置き、置き場所を専用のデータセット`bronze_tracking`（開発`mhi-gcp-general-lake-jp-dev`、本番`mhi-gcp-general-lake-jp-prd`）に変えた。SQLiteからBigQueryへの書き出し（`export --target dev|prd`）と、`verify`の`BQ_BRONZE_DATASET`を足した。開発の状態とT0を直した
 - v0.4（2026-12-02）: 実環境での作業をDevin CLIに任せるため、冒頭に開発の状態と、これからやること（T0〜T9のタスクとプロンプト）を置いた。終わったフェーズ0〜6の計画を9章の開発ログに移し、章の番号を詰めた（仮定は5章から4章、構想への指摘は9章から8章、フェーズ0〜6は4章から9章）。2章と5.1節に状態の列、4章に結果の列を足した。章の番号の誤り（11章、12章の指摘）を直した
 - v0.3（2026-12-02）: フェーズ3〜6（M1）と、フェーズ7・9のコードを作った結果を反映した。APIのキーの名前を`config/api_keys.json`に置いた。最大id・最小idの確かめの問い合わせ、ロードの記録のNDJSON、`show check`の検査の番号と覆いの定義、連続の失敗に書き込みの失敗を含めること、`MAX_CONSECUTIVE_FAILURES`、`verify`の引数、5章の仮定（`id[lt]`、`id[in]`、`order-lines`）を足した
 - v0.2（2026-12-01）: 実環境への接続を後に回し、偽のCoupaとSQLiteで手元で作りきる順番に入れ替えた。M1（作りきり）を置いた。`Sink`、`SqliteSink`、結果の閲覧（`show`）、偽のCoupaのフェーズを足した。障害の試験を`pytest`で自動にした。疎通と計測はフェーズ7に移した

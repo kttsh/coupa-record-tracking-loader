@@ -21,6 +21,9 @@ DEFAULT_RATE_LIMIT_RPS = 5.0
 DEFAULT_MAX_RETRIES = 8
 DEFAULT_HTTP_TIMEOUT_SECONDS = 60.0
 FAKE_SOURCE_INSTANCE_ID = "fake"
+WRITABLE_DATASET = "bronze_tracking"
+"""BigQueryで書き込んでよい唯一のデータセット。ほかのデータセット（bronzeなど）には書かない。
+Terraformの`dataset_id`の検証、`BigQuerySink`、`export`の設定が、どれもこの値で確かめる。"""
 TENANT_RATE_LIMIT_RPS = 25.0
 """テナント全体の上限（毎秒25リクエスト）。DataSpiderなどと共有している。"""
 
@@ -68,6 +71,8 @@ class Settings:
     bq_dataset: str | None
     bq_job_project: str | None
     bq_location: str | None
+    bq_bronze_dataset: str | None
+    """`verify`が読むBronzeのparsedテーブルのデータセット。省略するとBQ_DATASETと同じ。"""
 
     rate_limit_rps: float | None
     """秒間の上限。Noneなら制限しない（SOURCE=fakeの既定）。"""
@@ -166,6 +171,11 @@ class _Reader:
             bq_project = self.require("BQ_PROJECT", why)
             bq_dataset = self.require("BQ_DATASET", why)
             bq_location = self.require("BQ_LOCATION", why)
+            if sink is SinkKind.BIGQUERY and bq_dataset not in {None, WRITABLE_DATASET}:
+                self.problems.append(
+                    f"BQ_DATASETは{WRITABLE_DATASET}にしてください（SINK=bigqueryで書き込むのは"
+                    f"{WRITABLE_DATASET}だけです）: {bq_dataset}"
+                )
         else:
             credentials = self.get("GOOGLE_APPLICATION_CREDENTIALS")
             bq_project = self.get("BQ_PROJECT")
@@ -221,8 +231,80 @@ class _Reader:
             bq_dataset=bq_dataset,
             bq_job_project=self.get("BQ_JOB_PROJECT") or bq_project,
             bq_location=bq_location,
+            bq_bronze_dataset=self.get("BQ_BRONZE_DATASET") or bq_dataset,
             rate_limit_rps=rate_limit_rps,
             max_retries=max_retries,
             http_timeout_seconds=timeout,
             max_consecutive_failures=max_consecutive_failures,
         )
+
+
+# --- SQLiteからBigQueryへの書き出し（export） ---
+# 取り込み（plan、run）の設定とは別に読む。exportに要らない変数（SOURCE、Coupaの資格情報など）を
+# 求めないようにするためである。
+
+
+class ExportTarget(StrEnum):
+    DEV = "dev"
+    PRD = "prd"
+
+
+DEFAULT_EXPORT_DATASET = WRITABLE_DATASET
+DEFAULT_EXPORT_LOCATION = "asia-northeast1"
+DEFAULT_EXPORT_PROJECTS: dict[ExportTarget, str] = {
+    ExportTarget.DEV: "mhi-gcp-general-lake-jp-dev",
+    ExportTarget.PRD: "mhi-gcp-general-lake-jp-prd",
+}
+"""既定の書き出し先。Terraform（`terraform/envs/*.tfvars`）と合わせる。"""
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class BigQueryTarget:
+    """書き出し先のBigQuery。変数は`BQ_DEV_*`、`BQ_PRD_*`から読む。"""
+
+    name: ExportTarget
+    project: str
+    dataset: str
+    job_project: str
+    """load jobとクエリを実行するプロジェクト。"""
+    location: str
+    credentials: Path | None
+    """サービスアカウントのキー。Noneなら`GOOGLE_APPLICATION_CREDENTIALS`か既定の資格情報を使う。"""
+
+    @property
+    def destination(self) -> str:
+        return f"{self.project}.{self.dataset}"
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class ExportSettings:
+    sqlite_path: Path
+    target: BigQueryTarget
+
+
+def read_export_settings(
+    target: ExportTarget, environ: Mapping[str, str] | None = None
+) -> ExportSettings:
+    reader = _Reader(os.environ if environ is None else environ)
+    prefix = f"BQ_{target.value.upper()}_"
+    project = reader.get(f"{prefix}PROJECT") or DEFAULT_EXPORT_PROJECTS[target]
+    credentials = reader.get(f"{prefix}CREDENTIALS")
+    dataset = reader.get(f"{prefix}DATASET") or DEFAULT_EXPORT_DATASET
+    if dataset != WRITABLE_DATASET:
+        raise SettingsError(
+            [
+                f"{prefix}DATASETは{WRITABLE_DATASET}にしてください"
+                f"（書き出せるのは{WRITABLE_DATASET}だけです）: {dataset}"
+            ]
+        )
+    return ExportSettings(
+        sqlite_path=Path(reader.get("SQLITE_PATH") or DEFAULT_SQLITE_PATH),
+        target=BigQueryTarget(
+            name=target,
+            project=project,
+            dataset=dataset,
+            job_project=reader.get(f"{prefix}JOB_PROJECT") or project,
+            location=reader.get(f"{prefix}LOCATION") or DEFAULT_EXPORT_LOCATION,
+            credentials=Path(credentials) if credentials else None,
+        ),
+    )

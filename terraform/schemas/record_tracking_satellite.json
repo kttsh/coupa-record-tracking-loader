@@ -1,0 +1,68 @@
+[
+  {
+    "name": "source_instance_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Coupaテナントの識別子"
+  },
+  {
+    "name": "resource",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "リソース。source_instance_idと合わせて、Data Vaultのレコードソースにあたる"
+  },
+  {
+    "name": "id",
+    "type": "INTEGER",
+    "mode": "REQUIRED",
+    "description": "Coupaのid。Data Vaultのハッシュキーの代わりに使う"
+  },
+  {
+    "name": "src_updated_at",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "Coupaのupdated-at。404のときNULL"
+  },
+  {
+    "name": "src_status",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "status_fieldの値"
+  },
+  {
+    "name": "src_parent_id",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "親のid（発注明細ならorder-header-id）"
+  },
+  {
+    "name": "http_status",
+    "type": "INTEGER",
+    "mode": "REQUIRED",
+    "description": "一覧で取得できた行は200。ID指定のGETで存在しなかったとき404。Data Vaultの出現の有無にあたる"
+  },
+  {
+    "name": "load_datetime",
+    "type": "TIMESTAMP",
+    "mode": "REQUIRED",
+    "description": "そのページを取得した時刻"
+  },
+  {
+    "name": "load_cycle_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "record_tracking_load_cyclesのロード"
+  },
+  {
+    "name": "load_type",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "ロードの種類（絞り込み用の複写）"
+  },
+  {
+    "name": "page_no",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "何ページ目で確認したか"
+  }
+]

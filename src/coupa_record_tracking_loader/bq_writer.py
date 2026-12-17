@@ -22,7 +22,7 @@ from typing import IO, Any, Protocol, cast
 from google.api_core import exceptions as gexc
 from google.cloud import bigquery
 
-from coupa_record_tracking_loader.settings import Settings
+from coupa_record_tracking_loader.settings import WRITABLE_DATASET, Settings
 from coupa_record_tracking_loader.sink import JobState, JobStatus, LoadResult, SinkError, Table
 
 log = logging.getLogger(__name__)
@@ -81,6 +81,11 @@ class BigQuerySink:
     def __init__(
         self, client: BigQueryClient, *, project: str, dataset: str, location: str | None
     ) -> None:
+        # 書き込み先を作る唯一の場所。ここで止めれば、ほかのデータセットにload jobを投入しない
+        if dataset != WRITABLE_DATASET:
+            raise SinkError(
+                f"書き込めるのは{WRITABLE_DATASET}だけです（指定されたデータセット: {dataset}）"
+            )
         self.client = client
         self.project = project
         self.dataset = dataset

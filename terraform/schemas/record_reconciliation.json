@@ -1,0 +1,175 @@
+[
+  {
+    "name": "source_instance_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Coupaテナントの識別子"
+  },
+  {
+    "name": "resource",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "リソース"
+  },
+  {
+    "name": "id",
+    "type": "INTEGER",
+    "mode": "REQUIRED",
+    "description": "Coupaのid"
+  },
+  {
+    "name": "parent_resource",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "親リソース"
+  },
+  {
+    "name": "parent_id",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "親のid"
+  },
+  {
+    "name": "src_updated_at",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "RTSにある最新のupdated-at"
+  },
+  {
+    "name": "src_status",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "RTSにある最新のstatus"
+  },
+  {
+    "name": "src_load_datetime",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "src_*をRTSにロードした時刻"
+  },
+  {
+    "name": "src_load_cycle_id",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "そのロード"
+  },
+  {
+    "name": "src_last_full_load_at",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "最後まで取得し終えた全件ロードで、最後に存在を確かめた時刻"
+  },
+  {
+    "name": "src_absent_since",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "最後まで取得し終えた全件ロードに出てこなかった最初の時刻。再び出たらNULL"
+  },
+  {
+    "name": "src_deleted_at",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "ID指定のGETで404を確かめた時刻"
+  },
+  {
+    "name": "lnd_updated_at",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "Bronzeにある最大のupdated_at（全取得経路）"
+  },
+  {
+    "name": "lnd_status",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "その版のstatus"
+  },
+  {
+    "name": "lnd_source_origin",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "その版を運んだ取得経路"
+  },
+  {
+    "name": "lnd_ingested_at",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "その版を取り込んだ時刻"
+  },
+  {
+    "name": "lnd_source_uri",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "その版の出所のGCSファイル"
+  },
+  {
+    "name": "lnd_payload_fp",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "その版を含むpayloadのフィンガープリント。FARM_FINGERPRINT(source_uri|source_generation|source_record_index)"
+  },
+  {
+    "name": "lnd_by_origin",
+    "type": "RECORD",
+    "mode": "REPEATED",
+    "description": "取得経路ごとの最新の版。発注明細のapi経路と埋め込み経路の差を見る",
+    "fields": [
+      {
+        "name": "source_origin",
+        "type": "STRING",
+        "mode": "NULLABLE"
+      },
+      {
+        "name": "updated_at",
+        "type": "TIMESTAMP",
+        "mode": "NULLABLE"
+      },
+      {
+        "name": "ingested_at",
+        "type": "TIMESTAMP",
+        "mode": "NULLABLE"
+      }
+    ]
+  },
+  {
+    "name": "lnd_in_parent_latest",
+    "type": "BOOLEAN",
+    "mode": "NULLABLE",
+    "description": "独立にロードしない子だけが持つ。親の最新payloadに含まれているか"
+  },
+  {
+    "name": "reconciliation_status",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "record_reconciliation_classifyの結果（設計書8章）"
+  },
+  {
+    "name": "status_since",
+    "type": "TIMESTAMP",
+    "mode": "REQUIRED",
+    "description": "今のreconciliation_statusになった時刻"
+  },
+  {
+    "name": "refetch_requested_at",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "最後に再取得を依頼した時刻"
+  },
+  {
+    "name": "refetch_attempts",
+    "type": "INTEGER",
+    "mode": "NULLABLE",
+    "description": "再取得した回数"
+  },
+  {
+    "name": "last_refetch_load_cycle_id",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "最後の再取得のロード"
+  },
+  {
+    "name": "row_updated_at",
+    "type": "TIMESTAMP",
+    "mode": "REQUIRED",
+    "description": "この行を最後に更新した時刻"
+  }
+]

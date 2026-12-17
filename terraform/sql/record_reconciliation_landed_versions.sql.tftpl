@@ -1,0 +1,99 @@
+SELECT 'purchase_orders' AS resource, source_instance_id, id, CAST(NULL AS INT64) AS parent_id,
+       updated_at, status, source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING))) AS payload_fp
+FROM `${bronze}.purchase_orders`
+UNION ALL
+SELECT 'purchase_order_lines', source_instance_id, id, order_header_id,
+       updated_at, status, source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.purchase_order_lines`
+UNION ALL
+SELECT 'purchase_order_line_allocations', source_instance_id, id, purchase_order_line_id,
+       updated_at, CAST(NULL AS STRING), source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.purchase_order_line_allocations`
+UNION ALL
+SELECT 'invoices', source_instance_id, id, CAST(NULL AS INT64),
+       updated_at, status, source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.invoices`
+UNION ALL
+SELECT 'invoice_lines', source_instance_id, id, invoice_id,
+       updated_at, status, source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.invoice_lines`
+UNION ALL
+SELECT 'invoice_line_allocations', source_instance_id, id, invoice_line_id,
+       updated_at, CAST(NULL AS STRING), source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.invoice_line_allocations`
+UNION ALL
+SELECT 'requisitions', source_instance_id, id, CAST(NULL AS INT64),
+       updated_at, status, source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.requisitions`
+UNION ALL
+SELECT 'requisition_lines', source_instance_id, id, requisition_id,
+       updated_at, status, source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.requisition_lines`
+UNION ALL
+SELECT 'requisition_line_allocations', source_instance_id, id, requisition_line_id,
+       updated_at, CAST(NULL AS STRING), source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.requisition_line_allocations`
+UNION ALL
+SELECT 'receiving_transactions', source_instance_id, id, CAST(NULL AS INT64),
+       updated_at, status, source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.receiving_transactions`
+UNION ALL
+SELECT 'approvals', source_instance_id, id, CAST(NULL AS INT64),
+       updated_at, status, source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.approvals`
+UNION ALL
+SELECT 'asn_headers', source_instance_id, id, CAST(NULL AS INT64),
+       updated_at, status, source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.asn_headers`
+UNION ALL
+SELECT 'asn_lines', source_instance_id, id, asn_header_id,
+       updated_at, status, source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.asn_lines`
+UNION ALL
+SELECT 'suppliers', source_instance_id, id, CAST(NULL AS INT64),
+       updated_at, status, source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.suppliers`
+UNION ALL
+SELECT 'users', source_instance_id, id, CAST(NULL AS INT64),
+       updated_at, CAST(NULL AS STRING), source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.users`
+UNION ALL
+SELECT 'items', source_instance_id, id, CAST(NULL AS INT64),
+       updated_at, CAST(NULL AS STRING), source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.items`
+UNION ALL
+SELECT 'accounts', source_instance_id, id, CAST(NULL AS INT64),
+       updated_at, CAST(NULL AS STRING), source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.accounts`
+UNION ALL
+SELECT 'account_types', source_instance_id, id, CAST(NULL AS INT64),
+       updated_at, CAST(NULL AS STRING), source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.account_types`
+UNION ALL
+SELECT 'addresses', source_instance_id, id, CAST(NULL AS INT64),
+       updated_at, CAST(NULL AS STRING), source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.addresses`
+UNION ALL
+SELECT 'uoms', source_instance_id, id, CAST(NULL AS INT64),
+       updated_at, CAST(NULL AS STRING), source_origin, ingested_at, ingest_date, source_uri,
+       FARM_FINGERPRINT(CONCAT(source_uri, '|', source_generation, '|', CAST(source_record_index AS STRING)))
+FROM `${bronze}.uoms`

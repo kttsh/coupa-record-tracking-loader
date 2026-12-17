@@ -16,10 +16,10 @@ BQ_ENV = {
     "SINK": "bigquery",
     "GOOGLE_APPLICATION_CREDENTIALS": "/keys/sa.json",
     "BQ_PROJECT": "proj",
-    "BQ_DATASET": "bronze",
+    "BQ_DATASET": "bronze_tracking",
     "BQ_LOCATION": "asia-northeast1",
 }
-RTS = "proj.bronze.record_tracking_satellite"
+RTS = "proj.bronze_tracking.record_tracking_satellite"
 
 
 def ndjson(tmp_path: Path, n: int) -> Path:
@@ -35,7 +35,7 @@ def bq() -> FakeBigQuery:
 
 @pytest.fixture
 def sink(bq: FakeBigQuery) -> BigQuerySink:
-    return BigQuerySink(bq, project="proj", dataset="bronze", location="asia-northeast1")
+    return BigQuerySink(bq, project="proj", dataset="bronze_tracking", location="asia-northeast1")
 
 
 def test_load_job_settings(sink: BigQuerySink, bq: FakeBigQuery, tmp_path: Path) -> None:
@@ -118,7 +118,7 @@ def test_runner_with_bigquery_sink_survives_crash(
         harness.loader(plan_file, sink=FlakySink(sink, crash_after=Table.SATELLITE)).run()
     assert harness.loader(plan_file, sink=sink).run().ok
     assert len(bq.tables[RTS]) == 30
-    assert len(bq.tables["proj.bronze.record_tracking_load_cycles"]) == 1
+    assert len(bq.tables["proj.bronze_tracking.record_tracking_load_cycles"]) == 1
 
 
 def test_read_resource_rows(bq: FakeBigQuery) -> None:
@@ -141,6 +141,13 @@ def test_read_resource_rows(bq: FakeBigQuery) -> None:
     ]
     settings = Settings.from_env({**BQ_ENV, "RESOURCES_FROM": "bigquery"})
     rows = read_resource_rows(settings, bq)
-    assert "proj.bronze.record_tracking_resources" in bq.queries[0][0]
+    assert "proj.bronze_tracking.record_tracking_resources" in bq.queries[0][0]
     resources = resources_from_rows(rows, {"default": {"updated_at_key": "updated-at"}})
     assert resources["users"].loadable
+
+
+@pytest.mark.parametrize("dataset", ["bronze", "other"])
+def test_sink_refuses_datasets_other_than_bronze_tracking(bq: FakeBigQuery, dataset: str) -> None:
+    with pytest.raises(SinkError, match="bronze_trackingだけ"):
+        BigQuerySink(bq, project="proj", dataset=dataset, location="asia-northeast1")
+    assert bq.jobs == {}

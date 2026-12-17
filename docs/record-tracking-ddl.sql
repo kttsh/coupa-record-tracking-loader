@@ -1,15 +1,17 @@
 -- =====================================================================
 -- CoupaのRecord Tracking Satelliteと照合 DDL  v0.2  2026-12-01
 --
--- 置き場所は`mhi-gcp-general-lake-jp-prd.bronze`（既存の制御テーブル
--- ingested_files_logと同じデータセット）。設計書14章の未決1で決定済み。
--- 実行前にdry runで確認すること。
+-- 【参考】このファイルでテーブルを作らない。データセット、テーブル、関数、ビューは
+-- このリポジトリのTerraform（terraform/）で作る。列の定義の正本は
+-- terraform/schemas/*.json である（docs/bigquery-tables.md 1章）。
 --
--- 【参考】テーブル、関数、ビューはprocurement-managementのTerraformで作る。
--- 列の定義の正本は、そのTerraformのスキーマのファイル（schemas/*.json）である
--- （docs/bigquery-tables.md 1章、2026-12-16決定）。Terraformができるまでは、
--- このファイルが唯一の定義である。8節の初期値はTerraformで扱わないので、
--- テーブルを作ったあとに、このファイルのINSERTを人が1回だけ流す。
+-- 置き場所は、2026-12-17に専用のデータセットbronze_trackingに変えた
+-- （開発はmhi-gcp-general-lake-jp-dev、本番はmhi-gcp-general-lake-jp-prd）。下の
+-- `mhi-gcp-general-lake-jp-prd.bronze`は、v0.2の時点の置き場所のまま残してある。
+-- Bronzeのparsedテーブル（6節が読むもの）は、引き続き各プロジェクトのbronzeにある。
+--
+-- 8節の初期値はTerraformで扱わないので、テーブルを作ったあとに、書き込み先を
+-- 替えて人が1回だけ流す（手順はterraform/README.md）。
 --
 -- 構成
 --   1. record_tracking_resources              対象リソースとロードの設定（手で管理）

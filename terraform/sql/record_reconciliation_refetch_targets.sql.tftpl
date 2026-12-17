@@ -1,0 +1,18 @@
+SELECT
+  r.source_instance_id,
+  r.resource,
+  c.api_path,
+  r.id,
+  r.reconciliation_status,
+  r.status_since,
+  r.src_updated_at,
+  r.lnd_updated_at,
+  COALESCE(r.refetch_attempts, 0) AS refetch_attempts
+FROM `${rts}.record_reconciliation` AS r
+JOIN `${rts}.record_tracking_resources` AS c
+  USING (resource)
+WHERE c.active
+  AND c.api_path IS NOT NULL
+  AND r.reconciliation_status IN ('not_landed', 'behind', 'status_drift', 'absent_suspect')
+  AND r.status_since < TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL c.refetch_grace_minutes MINUTE)
+  AND COALESCE(r.refetch_attempts, 0) < 5

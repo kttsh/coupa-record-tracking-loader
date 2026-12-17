@@ -65,3 +65,14 @@ def test_runs_after_confirmation_and_prints_table() -> None:
     assert names == ["source_instance_id", "resources"]
     assert "users" in out[1]
     assert "RTSにもBronzeにも行が無いリソース: purchase_orders, purchase_order_lines" in out[2]
+
+
+def test_bronze_tables_can_live_in_another_dataset() -> None:
+    """RTSはbronze_tracking、Bronzeのparsedテーブルはbronzeに置く（BQ_BRONZE_DATASET）。"""
+    sql = build_query("proj", "bronze_tracking", RESOURCES, bronze_dataset="bronze")
+    assert "`proj.bronze_tracking.record_tracking_satellite`" in sql
+    for r in RESOURCES:
+        assert f"FROM `proj.bronze.{r.bronze_table}`" in sql
+    settings = Settings.from_env({**BQ_ENV, "BQ_BRONZE_DATASET": "parsed"})
+    assert settings.bq_bronze_dataset == "parsed"
+    assert Settings.from_env(BQ_ENV).bq_bronze_dataset == BQ_ENV["BQ_DATASET"]

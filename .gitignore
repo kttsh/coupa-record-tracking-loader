@@ -13,6 +13,13 @@ logs/
 data/
 plans/
 
+# Terraform（.terraform.lock.hclと、terraform.tfstate.d/の状態はコミットする）
+.terraform/
+*.tfstate.backup
+.terraform.tfstate.lock.info
+*.tfplan
+crash.log
+
 # Python
 .venv/
 __pycache__/

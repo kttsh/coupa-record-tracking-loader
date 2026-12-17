@@ -6,14 +6,44 @@
       "Bash(uv run pytest:*)",
       "Bash(uv run ruff:*)",
       "Bash(uv run pyright:*)",
-      "Bash(uv run record-tracking --help:*)"
+      "Bash(uv run record-tracking --help:*)",
+      "Bash(uv run python scripts/terraform_guard.py plan:*)"
     ],
     "deny": [
       "Read(./keys/**)",
       "Read(./**/*-key.json)",
       "Read(./**/*service-account*.json)",
       "Read(./**/*.pem)",
-      "Read(./**/*.p12)"
+      "Read(./**/*.p12)",
+      "Bash(bq rm:*)",
+      "Bash(bq mk:*)",
+      "Bash(bq update:*)",
+      "Bash(bq cp:*)",
+      "Bash(bq load:*)",
+      "Bash(bq insert:*)",
+      "Bash(bq truncate:*)",
+      "Bash(bq query:*)",
+      "Bash(bq extract:*)",
+      "Bash(bq add-iam-policy-binding:*)",
+      "Bash(bq remove-iam-policy-binding:*)",
+      "Bash(bq set-iam-policy:*)",
+      "Bash(terraform apply:*)",
+      "Bash(terraform -chdir=terraform apply:*)",
+      "Bash(terraform destroy:*)",
+      "Bash(terraform -chdir=terraform destroy:*)",
+      "Bash(terraform import:*)",
+      "Bash(terraform -chdir=terraform import:*)",
+      "Bash(terraform state:*)",
+      "Bash(terraform -chdir=terraform state:*)",
+      "Bash(terraform taint:*)",
+      "Bash(terraform -chdir=terraform taint:*)",
+      "Bash(terraform untaint:*)",
+      "Bash(terraform -chdir=terraform untaint:*)",
+      "Bash(terraform workspace delete:*)",
+      "Bash(terraform -chdir=terraform workspace delete:*)",
+      "Bash(terraform force-unlock:*)",
+      "Bash(terraform -chdir=terraform force-unlock:*)",
+      "Bash(uv run python scripts/terraform_guard.py apply:*)"
     ]
   }
 }

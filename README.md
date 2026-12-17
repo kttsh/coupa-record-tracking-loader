@@ -28,6 +28,9 @@ uv run --env-file .env record-tracking show                                  # �
 uv run --env-file .env record-tracking show cycles --status failed
 uv run --env-file .env record-tracking show id --resource invoices --id 30005
 uv run --env-file .env record-tracking show check --plan plans/<計画ID>.json
+uv run --env-file .env record-tracking export --target dev --dry-run         # 書き出すものを数えるだけ
+uv run --env-file .env record-tracking export --target dev                   # SQLite → mhi-gcp-general-lake-jp-dev.bronze_tracking
+uv run --env-file .env record-tracking export --target prd --sqlite data/coupa.sqlite3  # 本番。プロジェクト名の入力を求める
 ```
 
 | コマンド | 内容 |
@@ -38,6 +41,7 @@ uv run --env-file .env record-tracking show check --plan plans/<計画ID>.json
 | `status` | 計画ファイルの範囲を状態別に数え、残りの時間の目安を出す |
 | `show` | SQLiteに書き込んだ結果を表で出す（`cycles`、`id`、`check`） |
 | `verify` | RTSとBronzeのidの数を比べる（BigQuery。dry runの読み取り量を確かめてから実行する。`--yes`で確認を省く） |
+| `export` | SQLiteに入ったRTSとロードの記録を、BigQuery（`--target dev`か`prd`）に書き出す。書き出し済みのロードは飛ばす。もう一度実行すると続きから書き出す |
 
 止めるときはCtrl+Cを押す。ページの区切りで止まり、それまでの行と`status = stopped`のロードの記録を書き込む。
 次の`run`で`last_id + 1`から続ける。すぐに止めるにはもう一度Ctrl+Cを押す。この場合と、`taskkill /F`やPCの再起動で止まった場合は、取得中だった範囲を次の`run`で最初から取得し直す。
@@ -51,6 +55,7 @@ uv run --env-file .env record-tracking show check --plan plans/<計画ID>.json
 | `plans/<計画ID>.json` | 計画ファイル。範囲ごとの試行と状態。手で書き換えない |
 | `data/<load_cycle_id>.ndjson` | RTSの行。書き込んだあとも残す |
 | `data/<load_cycle_id>.cycle.ndjson` | ロードの記録の1行 |
+| `data/export/` | `export`の書き出し中のバッチ（`<project>.<dataset>.pending.json`）、ロック、NDJSON。書き終えたら消える |
 | `data/local.sqlite3` | `SINK=sqlite`の書き込み先。DB Browser for SQLiteなどで開ける（ビュー`v_resource_summary`、`v_cycles`、`v_check`） |
 | `logs/<開始日時>_<コマンド>.log` | JSON Linesのログ。ページごとの件数、時間、再試行の回数 |
 
@@ -67,6 +72,24 @@ uv run --env-file .env record-tracking show check --plan plans/<計画ID>.json
 
 CoupaのAPIのキーの名前（`updated-at`、発注明細の`order-header-id`）は`config/api_keys.json`に書く。
 `record_tracking_resources`にはこれを書く列が無いので、`RESOURCES_FROM=bigquery`でもこのファイルを重ねて使う。
+
+### SQLiteからBigQueryへの書き出し（export）
+
+取り込み（`run`）はSQLiteに書き、`export`でBigQueryに書き出す。取り込みと書き出しは別のPCで行ってよい。
+書き出し先は`--target`で選ぶ。データセットとテーブルは`terraform/`で先に作っておく（`terraform/README.md`）。
+
+| `--target` | 書き出し先（既定） | 変数 |
+| --- | --- | --- |
+| `dev` | `mhi-gcp-general-lake-jp-dev.bronze_tracking` | `BQ_DEV_PROJECT`、`BQ_DEV_DATASET`、`BQ_DEV_LOCATION`、`BQ_DEV_JOB_PROJECT`、`BQ_DEV_CREDENTIALS` |
+| `prd` | `mhi-gcp-general-lake-jp-prd.bronze_tracking` | `BQ_PRD_PROJECT`ほか同じ |
+
+- SQLiteは読み取り専用で開く。`run`の実行中でも書き出せる
+- 単位はロードの記録である。ロードの記録がまだ無いRTSの行（`run`の途中で止まった範囲）は書き出さず、数だけ出す。`run`か`upload`を終えたあとの`export`で書き出される
+- 書き出し先の`record_tracking_load_cycles`にすでにあるロードは書き出さない。何度実行しても二重にならない
+- ロードをまとめたバッチ（RTSの行が20万行まで。`--batch-rows`で変えられる）ごとに、RTS、ロードの記録の順にload jobで書く。Ctrl+Cや異常終了で止まったら、もう一度実行すると同じバッチを同じjob IDで書き直す
+- `prd`では、書き込む前にプロジェクト名の入力を求める（`--yes`で省く）
+- 書き込めるのは`bronze_tracking`だけである。`BQ_*_DATASET`にほかのデータセットを指定すると、設定の誤りとして止まる
+- 別のPCのSQLiteを持ってくるときは、`run`を止めてから`data/*.sqlite3`を`-wal`、`-shm`のファイルごと写す
 
 ### 実環境の計測（フェーズ7）
 
@@ -118,10 +141,12 @@ src/coupa_record_tracking_loader/
   sink.py         # 書き込み先のインターフェース（SINK=sqlite / bigquery）
   sqlite_sink.py  # SQLiteへの書き込み
   bq_writer.py    # BigQueryへの書き込み
+  bq_export.py    # SQLiteからBigQueryへの書き出し（export）
   stop.py         # Ctrl+C
   status.py       # status
   show.py         # showと整合の検査
   verify.py       # 件数の確認
+  tf_guard.py     # Terraformのplanの検査（bronze_trackingの外を変えない）
   probe.py        # 実環境の計測
   logging_setup.py
   files.py        # 一時ファイルからの置き換え
@@ -129,6 +154,9 @@ src/coupa_record_tracking_loader/
     scenario.py   # 偽のCoupaのシナリオ（データと障害の定義）
     data.py       # データの生成
     coupa.py      # 偽のCoupa（MockTransportのhandler）
+terraform/          # BigQueryのデータセットbronze_trackingとテーブル（terraform/README.md）
+  schemas/        # テーブルの列（列の定義の正本）
+  envs/           # dev.tfvars、prd.tfvars と状態の置き場所
 sql/
   sqlite_schema.sql  # SQLiteのテーブルとビュー
   verify_counts.sql  # verifyのクエリ
@@ -139,6 +167,7 @@ examples/
   fake_scenario.json
 scripts/
   probe.py        # 実環境の計測
+  terraform_guard.py  # planを検査してからTerraformを適用する
 docs/
   concept.md      # 構想
   plan.md         # 開発計画

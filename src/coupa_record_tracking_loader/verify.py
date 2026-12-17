@@ -24,10 +24,18 @@ VERIFY_SQL_PATH = Path(__file__).resolve().parents[2] / "sql" / "verify_counts.s
 GIB = 1024**3
 
 
-def build_query(project: str, dataset: str, resources: Sequence[ResourceConfig]) -> str:
+def build_query(
+    project: str,
+    dataset: str,
+    resources: Sequence[ResourceConfig],
+    *,
+    bronze_dataset: str | None = None,
+) -> str:
+    """RTSは`dataset`、Bronzeのparsedテーブルは`bronze_dataset`（省略すると`dataset`）から読む。"""
+    bronze = bronze_dataset or dataset
     blocks = [
         f"    SELECT '{_literal(r.resource)}' AS resource, id"
-        f" FROM `{project}.{dataset}.{r.bronze_table}`"
+        f" FROM `{project}.{bronze}.{r.bronze_table}`"
         " WHERE source_instance_id = @source_instance_id"
         for r in resources
     ]
@@ -62,7 +70,12 @@ def run_verify(
 ) -> int:
     if not settings.bq_project or not settings.bq_dataset:
         raise SinkError("verifyにはBQ_PROJECTとBQ_DATASETが要ります")
-    sql = build_query(settings.bq_project, settings.bq_dataset, resources)
+    sql = build_query(
+        settings.bq_project,
+        settings.bq_dataset,
+        resources,
+        bronze_dataset=settings.bq_bronze_dataset,
+    )
     owned = client is None
     client = client or make_client(settings)
     try:
